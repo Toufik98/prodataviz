@@ -1,33 +1,44 @@
-# --------------------------------------------------
-# docker-compose.prod.yml
-# Production compose file — pulls pre-built images
-# from GitHub Container Registry instead of building.
-# Nginx is managed separately by nginx-infra repo.
-# --------------------------------------------------
+# Production (Contabo). Déployé par .github/workflows/ci.yml à chaque merge sur main.
+# Le proxy et les routes sont gérés par le dépôt nginx-infra.
 services:
   backend:
-    image: ghcr.io/toufik98/prodataviz-backend:${TAG:-latest}
+    image: ghcr.io/toufik98/prodataviz-backend:${TAG:?}
     container_name: prodataviz-backend
     restart: unless-stopped
     environment:
       - CORS_ORIGINS=${CORS_ORIGINS:-}
-    volumes:
-      - ./data:/data
+    # Le SQL Lab exécute les requêtes des visiteurs : rien n'est modifiable et le CPU est borné.
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    cpus: 1
+    mem_limit: 512m
+    networks: [default, edge]
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/')"]
-      interval: 30s
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/academies')"]
+      interval: 10s
       timeout: 5s
-      retries: 3
+      retries: 6
 
   frontend:
-    image: ghcr.io/toufik98/prodataviz-frontend:${TAG:-latest}
+    image: ghcr.io/toufik98/prodataviz-frontend:${TAG:?}
     container_name: prodataviz-frontend
     restart: unless-stopped
+    environment:
+      # Sans cela, Next n'écoute que sur une seule adresse du conteneur.
+      - HOSTNAME=0.0.0.0
+    mem_limit: 512m
     depends_on:
       backend:
         condition: service_healthy
+    networks: [default, edge]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/projects/prodataviz/fr/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
 
 networks:
-  default:
-    name: prodataviz_default
+  edge:
     external: true
