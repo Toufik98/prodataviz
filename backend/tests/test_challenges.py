@@ -62,6 +62,11 @@ def test_averages_are_at_30_months_and_the_question_says_so(challenge):
     assert "30 mois" in challenge["question"]["fr"] and "30 months" in challenge["question"]["en"]
 
 
+def test_challenges_7_and_16_are_two_exercises(api):
+    """Same tables and same grouping: the answer to one must not solve the other."""
+    assert not submit(api, 7, solution(16))["correct"] and not submit(api, 16, solution(7))["correct"]
+
+
 def test_an_answer_that_counts_totals_twice_is_told_why(api):
     # In 15, no total has the best salary of its domain: the result is the same, so the answer is right.
     concerned = {c["id"] for c in CHALLENGES if NO_TOTALS in c["optimal_query"]}
