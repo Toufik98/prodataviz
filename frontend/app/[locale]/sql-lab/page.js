@@ -1,17 +1,19 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
-import dynamic from 'next/dynamic';
-import { apiFetch, apiPost } from '@/lib/api';
+import { useState } from 'react';
+import { apiPost } from '@/lib/api';
+import { useApi } from '@/lib/useApi';
+import SqlEditor from '@/components/SqlEditor';
+import { LoadError, Loading, useErrorText } from '@/components/Status';
+import { useFormats } from '@/lib/useFormats';
 import { useTranslations, useLocale } from 'next-intl';
 import { Database, ClipboardList, Table, Loader2, Play, Activity, AlertCircle, List, Zap, Clock, CheckCircle2, AlertTriangle, TrendingUp, ChevronDown, ChevronRight, Cpu } from 'lucide-react';
-
-const Editor = dynamic(() => import('@monaco-editor/react'), { ssr: false });
 
 export default function SqlLab() {
     const t = useTranslations('SqlLab');
     const locale = useLocale();
-    const common = useTranslations('Common');
+    const errorText = useErrorText();
+    const { number } = useFormats();
 
     const DEFAULT_SQL = t('comment_default') + `\n\nSELECT e.nom AS universite,
        d.nom AS discipline,
@@ -25,7 +27,7 @@ WHERE s.code_discipline = 'disc16'
 ORDER BY s.salaire_net_median DESC
 LIMIT 10;`;
 
-    const [schema, setSchema] = useState(null);
+    const schema = useApi('/api/sql/schema');
     const [sql, setSql] = useState(DEFAULT_SQL);
     const [result, setResult] = useState(null);
     const [explain, setExplain] = useState(null);
@@ -34,16 +36,8 @@ LIMIT 10;`;
     const [expandedTables, setExpandedTables] = useState({});
     const [activeTab, setActiveTab] = useState('results');
 
-    useEffect(() => {
-        apiFetch('/api/sql/schema').then(s => {
-            setSchema(s);
-            const expanded = {};
-            Object.keys(s).forEach(tbl => { expanded[tbl] = false; });
-            setExpandedTables(expanded);
-        });
-    }, []);
-
-    const executeQuery = useCallback(async () => {
+    const executeQuery = async () => {
+        if (loading) return;
         setLoading(true);
         setError(null);
         setExplain(null);
@@ -55,20 +49,11 @@ LIMIT 10;`;
             setExplain(exp);
             setActiveTab('results');
         } catch (e) {
-            setError(e.message);
+            setError(errorText(e));
             setResult(null);
             setExplain(null);
         }
         setLoading(false);
-    }, [sql]);
-
-    const handleEditorMount = (editor) => {
-        editor.addAction({
-            id: 'execute-query',
-            label: 'Execute',
-            keybindings: [2048 | 3], // Ctrl+Enter
-            run: () => executeQuery(),
-        });
     };
 
     const toggleTable = (name) => {
@@ -90,17 +75,21 @@ LIMIT 10;`;
             <div className="sql-lab-layout">
                 {/* Schema Panel */}
                 <div className="schema-panel">
-                    <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><ClipboardList size={22} /> {t('schema_title')}</h3>
-                    {schema && Object.entries(schema).map(([tableName, tableInfo]) => (
+                    <h2 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><ClipboardList size={22} /> {t('schema_title')}</h2>
+                    {schema.loading && <Loading />}
+                    {schema.error && <LoadError error={schema.error} onRetry={schema.retry} />}
+                    {schema.data && Object.entries(schema.data).map(([tableName, tableInfo]) => (
                         <div key={tableName} className="schema-table">
-                            <div
+                            <button
+                                type="button"
                                 className="schema-table-name"
+                                aria-expanded={Boolean(expandedTables[tableName])}
                                 onClick={() => toggleTable(tableName)}
                             >
                                 <span style={{ width: 20, textAlign: 'center' }}>{expandedTables[tableName] ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>
                                 <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><Table size={16} /> {tableName}</span>
-                                <span className="row-count">{tableInfo.row_count.toLocaleString()}</span>
-                            </div>
+                                <span className="row-count">{number(tableInfo.row_count)}</span>
+                            </button>
                             {expandedTables[tableName] && (
                                 <div className="schema-columns" style={{ maxHeight: expandedTables[tableName] ? '500px' : '0' }}>
                                     {tableInfo.columns.map(col => {
@@ -140,34 +129,13 @@ LIMIT 10;`;
                     </div>
 
                     <div className="editor-wrapper">
-                        <Editor
-                            height="280px"
-                            defaultLanguage="sql"
-                            value={sql}
-                            onChange={v => setSql(v || '')}
-                            onMount={handleEditorMount}
-                            theme="vs-dark"
-                            options={{
-                                fontSize: 14,
-                                fontFamily: "'JetBrains Mono', monospace",
-                                minimap: { enabled: false },
-                                scrollBeyondLastLine: false,
-                                lineNumbers: 'on',
-                                renderWhitespace: 'none',
-                                wordWrap: 'on',
-                                padding: { top: 16 },
-                                suggestOnTriggerCharacters: true,
-                                cursorBlinking: "smooth",
-                                cursorSmoothCaretAnimation: "on",
-                                formatOnPaste: true,
-                            }}
-                        />
+                        <SqlEditor height="280px" value={sql} onChange={setSql} onRun={executeQuery} />
                     </div>
 
                     {/* Results Area */}
                     <div className="results-area" style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden' }}>
                         {error && (
-                            <div style={{ padding: 16, color: 'var(--danger)', background: 'var(--danger-bg)', borderBottom: '1px solid rgba(239, 68, 68, 0.3)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <div role="alert" style={{ padding: 16, color: 'var(--danger)', background: 'var(--danger-bg)', borderBottom: '1px solid rgba(239, 68, 68, 0.3)', display: 'flex', alignItems: 'center', gap: '8px' }}>
                                 <AlertCircle size={16} /> {error}
                             </div>
                         )}

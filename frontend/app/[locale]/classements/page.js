@@ -1,73 +1,55 @@
-/* eslint-disable react-hooks/set-state-in-effect */
 'use client';
 
-import { useEffect, useState } from 'react';
-import { Bar } from 'react-chartjs-2';
-import {
-    Chart as ChartJS, CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend,
-} from 'chart.js';
-import { apiFetch } from '@/lib/api';
 import { useTranslations } from 'next-intl';
 import { Trophy, Banknote, TrendingUp } from 'lucide-react';
+import ChartCard from '@/components/ChartCard';
+import SelectField from '@/components/Field';
+import Ranking from '@/components/Ranking';
+import { LoadError } from '@/components/Status';
+import { SITUATIONS, YEARS, apiQuery } from '@/lib/survey';
+import { useApi } from '@/lib/useApi';
+import { useFormats } from '@/lib/useFormats';
+import { pick, useQueryState } from '@/lib/useQueryState';
 
-ChartJS.register(CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend);
+const CHARTS = [
+    ['chart_salary', 'salaire_net_median', Banknote],
+    ['chart_insertion', 'taux_insertion', TrendingUp],
+];
 
-const COLORS = ['#6366f1', '#a855f7', '#ec4899', '#f59e0b', '#10b981', '#3b82f6', '#ef4444', '#8b5cf6', '#06b6d4', '#84cc16'];
+function RankingCard({ title, indicator, Icon, scope }) {
+    const t = useTranslations('Classements');
+    const { indicator: show, number } = useFormats();
+    const ranking = useApi(`/api/analytics/classement?${apiQuery({ indicateur: indicator, limit: 15, ...scope })}`);
+
+    return (
+        <ChartCard icon={<Icon size={20} />} title={title} request={ranking}>
+            {data => (
+                <>
+                    {scope.discipline && (
+                        <p className="national-value">
+                            {data.national?.valeur != null
+                                ? t('national', { value: show(indicator, data.national.valeur), count: number(data.national.nombre_reponses) })
+                                : t('national_missing')}
+                        </p>
+                    )}
+                    <Ranking data={data} title={title} />
+                </>
+            )}
+        </ChartCard>
+    );
+}
 
 export default function Classements() {
     const t = useTranslations('Classements');
-    const [topSalaires, setTopSalaires] = useState(null);
-    const [topInsertion, setTopInsertion] = useState(null);
-    const [disciplines, setDisciplines] = useState([]);
-    const [discipline, setDiscipline] = useState('');
-    const [annee, setAnnee] = useState('2020');
-    const [loading, setLoading] = useState(true);
-    const years = ['2010', '2011', '2012', '2013', '2014', '2015', '2016', '2017', '2018', '2019', '2020'];
+    const common = useTranslations('Common');
+    const { disciplines: named } = useFormats();
+    const [params, update] = useQueryState();
+    const disciplines = useApi('/api/disciplines');
 
-    useEffect(() => {
-        apiFetch('/api/disciplines').then(setDisciplines);
-    }, []);
-
-    useEffect(() => {
-        setLoading(true);
-        const params = new URLSearchParams();
-        params.set('limit', '15');
-        params.set('situation', '30 mois après le diplôme');
-        if (annee) params.set('annee', annee);
-        if (discipline) params.set('discipline', discipline);
-
-        Promise.all([
-            apiFetch(`/api/analytics/top-salaires?${params}`),
-            apiFetch(`/api/analytics/top-insertion?${params}`),
-        ]).then(([s, i]) => {
-            setTopSalaires(s);
-            setTopInsertion(i);
-            setLoading(false);
-        });
-    }, [annee, discipline]);
-
-    const truncLabel = (s, max = 30) => s.length > max ? s.substring(0, max) + '…' : s;
-
-    const chartOptions = {
-        indexAxis: 'y',
-        responsive: true,
-        plugins: {
-            legend: { display: false },
-            tooltip: {
-                backgroundColor: 'rgba(17, 24, 39, 0.9)',
-                titleFont: { family: "'Inter', sans-serif", size: 14 },
-                bodyFont: { family: "'Inter', sans-serif", size: 13 },
-                padding: 12,
-                cornerRadius: 8,
-                borderColor: 'rgba(255, 255, 255, 0.1)',
-                borderWidth: 1,
-            },
-        },
-        scales: {
-            x: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(255,255,255,0.05)' } },
-            y: { ticks: { color: '#e2e8f0', font: { size: 12, weight: '500' } }, grid: { display: false } },
-        },
-    };
+    const year = pick(params, 'annee', YEARS, YEARS[0]);
+    const months = pick(params, 'situation', Object.keys(SITUATIONS), '30');
+    const discipline = params.get('discipline') || '';
+    const scope = { annee: year, situation: SITUATIONS[months], discipline };
 
     return (
         <>
@@ -76,66 +58,24 @@ export default function Classements() {
                 <p>{t('subtitle')}</p>
             </div>
 
-            <div className="filters glass-panel" style={{ padding: '16px 24px' }}>
-                <select className="select-input" value={annee} onChange={e => setAnnee(e.target.value)}>
-                    <option value="">{t('all_years')}</option>
-                    {years.map(y => <option key={y} value={y}>{y}</option>)}
-                </select>
-                <select className="select-input" value={discipline} onChange={e => setDiscipline(e.target.value)}>
-                    <option value="">{t('all_disciplines')}</option>
-                    {disciplines.map(d => <option key={d.code} value={d.code}>{d.nom}</option>)}
-                </select>
+            <div className="filters glass-panel">
+                <SelectField label={common('year')} value={year} onChange={annee => update({ annee })} options={YEARS.map(y => [y, y])} />
+                <SelectField
+                    label={common('situation')} value={months} onChange={situation => update({ situation })}
+                    options={Object.keys(SITUATIONS).map(m => [m, common(`months_${m}`)])}
+                />
+                <SelectField
+                    label={common('discipline')} value={discipline} onChange={code => update({ discipline: code })}
+                    options={[['', common('all_disciplines')], ...named(disciplines.data)]}
+                />
+                {disciplines.error && <LoadError error={disciplines.error} onRetry={disciplines.retry} />}
             </div>
 
-            {loading ? (
-                <div className="loading"><div className="spinner" /> Chargement...</div>
-            ) : (
-                <div className="grid-2">
-                    {topSalaires && (
-                        <div className="chart-container">
-                            <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><Banknote size={20} /> {t('chart_salary')}</h3>
-                            <Bar
-                                data={{
-                                    labels: topSalaires.map(d => truncLabel(`${d.etablissement}`)),
-                                    datasets: [{
-                                        label: t('y_axis_salary'),
-                                        data: topSalaires.map(d => d.salaire_net_median),
-                                        backgroundColor: COLORS,
-                                        borderRadius: 8,
-                                    }],
-                                }}
-                                options={{
-                                    ...chartOptions,
-                                    plugins: { ...chartOptions.plugins, tooltip: { ...chartOptions.plugins.tooltip, callbacks: { label: c => `${c.parsed.x?.toLocaleString()} €` } } },
-                                    scales: { ...chartOptions.scales, x: { ...chartOptions.scales.x, ticks: { ...chartOptions.scales.x.ticks, callback: v => `${v} €` } } }
-                                }}
-                            />
-                        </div>
-                    )}
-
-                    {topInsertion && (
-                        <div className="chart-container">
-                            <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><TrendingUp size={20} /> {t('chart_insertion')}</h3>
-                            <Bar
-                                data={{
-                                    labels: topInsertion.map(d => truncLabel(`${d.etablissement}`)),
-                                    datasets: [{
-                                        label: t('y_axis_insertion'),
-                                        data: topInsertion.map(d => d.taux_insertion),
-                                        backgroundColor: COLORS,
-                                        borderRadius: 8,
-                                    }],
-                                }}
-                                options={{
-                                    ...chartOptions,
-                                    plugins: { ...chartOptions.plugins, tooltip: { ...chartOptions.plugins.tooltip, callbacks: { label: c => `${c.parsed.x} %` } } },
-                                    scales: { ...chartOptions.scales, x: { ...chartOptions.scales.x, max: 100, ticks: { ...chartOptions.scales.x.ticks, callback: v => `${v} %` } } }
-                                }}
-                            />
-                        </div>
-                    )}
-                </div>
-            )}
+            <div className="grid-2">
+                {CHARTS.map(([title, indicator, Icon]) => (
+                    <RankingCard key={indicator} title={t(title)} indicator={indicator} Icon={Icon} scope={scope} />
+                ))}
+            </div>
         </>
     );
 }

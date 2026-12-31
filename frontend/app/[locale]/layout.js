@@ -1,9 +1,10 @@
 import { NextIntlClientProvider } from 'next-intl';
 import { getMessages, getTranslations } from 'next-intl/server';
 import { notFound } from 'next/navigation';
-import Link from 'next/link';
 import Image from 'next/image';
+import logo from '@/public/logo.png';
 import '../globals.css';
+import Sidebar from '@/components/Sidebar';
 import SidebarNavItem from '@/components/SidebarNavItem';
 import LanguageSwitcher from '@/components/LanguageSwitcher';
 
@@ -36,21 +37,24 @@ export default async function LocaleLayout({ children, params }) {
     // Providing all messages to the client
     // side is the easiest way to get started
     const messages = await getMessages();
+    const t = await getTranslations({ locale, namespace: 'Nav' });
 
     return (
         <html lang={locale}>
             <body>
                 <NextIntlClientProvider messages={messages} locale={locale}>
                     <div className="app-layout">
-                        <aside className="sidebar glass-panel">
-                            <div className="sidebar-logo">
-                                <Image src="/logo.png" alt="ProDataViz Logo" width={36} height={36} style={{ borderRadius: '8px', boxShadow: '0 0 15px rgba(99, 102, 241, 0.4)' }} />
-                                <div>
-                                    <h1>ProDataViz</h1>
-                                    <p>Insertion Masters</p>
+                        <Sidebar
+                            logo={(
+                                <div className="sidebar-logo">
+                                    <Image src={logo} alt="" width={36} height={36} style={{ borderRadius: '8px', boxShadow: '0 0 15px rgba(99, 102, 241, 0.4)' }} />
+                                    <div>
+                                        <p className="sidebar-name">ProDataViz</p>
+                                        <p>{t('tagline')}</p>
+                                    </div>
                                 </div>
-                            </div>
-
+                            )}
+                        >
                             <nav className="sidebar-nav">
                                 <SidebarNavItem section="Nav.visualisation" />
                                 <SidebarNavItem href="/" label="Nav.dashboard" icon={<LayoutDashboard size={18} />} />
@@ -71,7 +75,7 @@ export default async function LocaleLayout({ children, params }) {
                             <div className="sidebar-footer">
                                 <LanguageSwitcher currentLocale={locale} />
                             </div>
-                        </aside>
+                        </Sidebar>
                         <main className="main-content">
                             {children}
                         </main>

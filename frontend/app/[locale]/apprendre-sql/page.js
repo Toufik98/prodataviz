@@ -1,16 +1,17 @@
 'use client';
 
-import { useState, useCallback } from 'react';
-import dynamic from 'next/dynamic';
+import { useState } from 'react';
+import ProgressCard from '@/components/ProgressCard';
+import SqlEditor from '@/components/SqlEditor';
+import { useErrorText } from '@/components/Status';
 import { apiPost } from '@/lib/api';
+import { useProgress } from '@/lib/progress';
 import { useTranslations, useLocale } from 'next-intl';
 import {
     BookOpen, CheckCircle2, ChevronRight, Play, Loader2,
     Lightbulb, Code, GraduationCap, AlertCircle, RotateCcw,
-    Lock, ArrowRight, Eye, EyeOff, Sparkles, Database
+    ArrowRight, Eye, EyeOff
 } from 'lucide-react';
-
-const Editor = dynamic(() => import('@monaco-editor/react'), { ssr: false });
 
 /* ============================================================
    10 progressive SQL lessons using the ProDataViz database
@@ -266,7 +267,8 @@ export default function ApprendreSql() {
     const locale = useLocale();
 
     const [activeIdx, setActiveIdx] = useState(0);
-    const [completed, setCompleted] = useState({});
+    const { done: completed, save, erase } = useProgress('lecons');
+    const errorText = useErrorText();
 
     // Example state
     const [exampleResult, setExampleResult] = useState(null);
@@ -284,7 +286,7 @@ export default function ApprendreSql() {
 
     const lesson = LESSONS[activeIdx];
     const lang = locale === 'en' ? 'en' : 'fr';
-    const totalCompleted = Object.keys(completed).length;
+    const totalCompleted = LESSONS.filter(l => completed[l.id]).length;
 
     const selectLesson = (idx) => {
         setActiveIdx(idx);
@@ -298,26 +300,26 @@ export default function ApprendreSql() {
         setPracticeSql(LESSONS[idx].practice.startSql);
     };
 
-    const runExample = useCallback(async () => {
+    const runExample = async () => {
         setExampleLoading(true);
         setExampleError(null);
         try {
             const res = await apiPost(`/api/sql/execute?lang=${lang}`, { sql: lesson.example.query });
             setExampleResult(res);
         } catch (e) {
-            setExampleError(e.message);
+            setExampleError(errorText(e));
         }
         setExampleLoading(false);
-    }, [lesson, lang]);
+    };
 
-    const runPractice = useCallback(async () => {
-        if (!practiceSql.trim()) return;
+    const runPractice = async () => {
+        if (practiceLoading) return;
         setPracticeLoading(true);
         setPracticeError(null);
         setPracticeCorrect(null);
         try {
             // One after the other: the API runs few queries at once, all visitors included.
-            const userRes = await apiPost(`/api/sql/execute?lang=${lang}`, { sql: practiceSql });
+            const userRes = await apiPost(`/api/sql/execute?lang=${lang}`, { sql: practiceSql || lesson.practice.startSql });
             const solRes = await apiPost(`/api/sql/execute?lang=${lang}`, { sql: lesson.practice.solution });
             setPracticeResult(userRes);
 
@@ -328,13 +330,13 @@ export default function ApprendreSql() {
             setPracticeCorrect(isCorrect);
 
             if (isCorrect) {
-                setCompleted(prev => ({ ...prev, [lesson.id]: true }));
+                save(lesson.id, true);
             }
         } catch (e) {
-            setPracticeError(e.message);
+            setPracticeError(errorText(e));
         }
         setPracticeLoading(false);
-    }, [practiceSql, lesson, lang]);
+    };
 
     const resetPractice = () => {
         setPracticeSql(lesson.practice.startSql);
@@ -352,23 +354,21 @@ export default function ApprendreSql() {
                 <p>{t('subtitle')}</p>
             </div>
 
-            {/* Progress bar */}
-            <div className="card" style={{ marginBottom: 32, display: 'flex', alignItems: 'center', gap: 24, padding: '20px 28px' }}>
-                <Sparkles size={20} style={{ color: 'var(--accent-light)' }} />
-                <span style={{ fontSize: '0.95rem', fontWeight: 600 }}>
-                    {t('progress', { count: totalCompleted, total: LESSONS.length })}
-                </span>
-                <div className="progress-bar" style={{ flex: 1 }}>
-                    <div className="progress-fill" style={{ width: `${(totalCompleted / LESSONS.length) * 100}%` }} />
-                </div>
-            </div>
+            <ProgressCard
+                count={totalCompleted}
+                total={LESSONS.length}
+                text={t('progress', { count: totalCompleted, total: LESSONS.length })}
+                eraseLabel={t('erase')}
+                eraseConfirm={t('erase_confirm')}
+                onErase={erase}
+            />
 
             <div className="learn-layout">
                 {/* Lesson sidebar */}
                 <div className="learn-sidebar">
-                    <h3 style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.85rem', textTransform: 'uppercase', letterSpacing: '1.5px', color: 'var(--text-secondary)', marginBottom: 16, fontWeight: 700 }}>
+                    <h2 style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.85rem', textTransform: 'uppercase', letterSpacing: '1.5px', color: 'var(--text-secondary)', marginBottom: 16, fontWeight: 700 }}>
                         <BookOpen size={16} /> {t('lessons')}
-                    </h3>
+                    </h2>
                     {LESSONS.map((l, idx) => (
                         <button
                             key={l.id}
@@ -480,21 +480,11 @@ export default function ApprendreSql() {
                         </div>
 
                         <div style={{ border: '1px solid var(--glass-border-strong)', borderRadius: 'var(--radius-md)', overflow: 'hidden', marginBottom: 16 }}>
-                            <Editor
+                            <SqlEditor
                                 height="180px"
-                                defaultLanguage="sql"
                                 value={practiceSql || lesson.practice.startSql}
-                                onChange={v => setPracticeSql(v || '')}
-                                theme="vs-dark"
-                                options={{
-                                    fontSize: 14,
-                                    fontFamily: "'JetBrains Mono', monospace",
-                                    minimap: { enabled: false },
-                                    scrollBeyondLastLine: false,
-                                    padding: { top: 12 },
-                                    lineNumbers: 'on',
-                                    wordWrap: 'on',
-                                }}
+                                onChange={setPracticeSql}
+                                onRun={runPractice}
                             />
                         </div>
 

@@ -2,40 +2,34 @@
 
 import { usePathname, useRouter } from 'next/navigation';
 
+const NAMES = { fr: 'Français', en: 'English' };
+
 export default function LanguageSwitcher({ currentLocale }) {
     const router = useRouter();
     const pathname = usePathname();
 
-    const switchLocale = (newLocale) => {
-        let pathWithoutLocale = pathname;
-        if (pathname.startsWith('/fr/') || pathname === '/fr') {
-            pathWithoutLocale = pathname.replace(/^\/fr/, '');
-        } else if (pathname.startsWith('/en/') || pathname === '/en') {
-            pathWithoutLocale = pathname.replace(/^\/en/, '');
-        }
-
-        if (pathWithoutLocale === '') pathWithoutLocale = '/';
-
-        const newPath = `/${newLocale}${pathWithoutLocale === '/' ? '' : pathWithoutLocale}`;
-
-        router.push(newPath);
+    const switchLocale = (locale) => {
+        const page = pathname.replace(/^\/(fr|en)(?=\/|$)/, '').replace(/\/$/, '');
+        // The choices made on the page are in the address: they follow.
+        router.push(`/${locale}${page}/${window.location.search}`);
         router.refresh(); // Force client refetch with new locale cookie
     };
 
     return (
         <div className="lang-switcher">
-            <button
-                className={`lang-btn ${currentLocale === 'fr' ? 'active' : ''}`}
-                onClick={() => switchLocale('fr')}
-            >
-                FR
-            </button>
-            <button
-                className={`lang-btn ${currentLocale === 'en' ? 'active' : ''}`}
-                onClick={() => switchLocale('en')}
-            >
-                EN
-            </button>
+            {Object.entries(NAMES).map(([locale, name]) => (
+                <button
+                    key={locale}
+                    type="button"
+                    lang={locale}
+                    aria-label={`${locale.toUpperCase()} ${name}`}
+                    aria-pressed={currentLocale === locale}
+                    className={`lang-btn ${currentLocale === locale ? 'active' : ''}`}
+                    onClick={() => switchLocale(locale)}
+                >
+                    {locale.toUpperCase()}
+                </button>
+            ))}
         </div>
     );
 }
