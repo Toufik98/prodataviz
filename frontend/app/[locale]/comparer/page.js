@@ -60,7 +60,8 @@ function Charts({ result, names }) {
     const { euro, percent } = useFormats();
     const { data: rows, national } = result;
     const { percentages, salaries } = comparisonSeries(rows);
-    const bars = [...rows.map((row, i) => [names[row.id] || row.etablissement || row.id, salaries[i], COMPARE_COLORS[i]])];
+    const nameOf = row => names[row.id] || row.etablissement || row.id; // the list of names may come later, or not at all
+    const bars = rows.map((row, i) => [nameOf(row), salaries[i], COMPARE_COLORS[i]]);
     if (national) bars.push([t('national'), national.salaire_net_median ?? null, NATIONAL_COLOR]);
 
     return (
@@ -74,8 +75,8 @@ function Charts({ result, names }) {
                                 data={{
                                     labels: PERCENTAGES.map(name => common(`indicators.${name}`).split(' ')), // a word per line
                                     datasets: [
-                                        ...percentages.map(({ id, index, values }) => ({
-                                            label: names[id],
+                                        ...percentages.map(({ index, values }) => ({
+                                            label: nameOf(rows[index]),
                                             data: values,
                                             spanGaps: false,
                                             borderColor: COMPARE_COLORS[index],

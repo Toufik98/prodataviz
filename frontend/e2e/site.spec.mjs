@@ -132,6 +132,16 @@ test.describe('charts', () => {
             expect(curves).toBe(0);
         });
     }
+
+    test('name the universities even without the list of names', async ({ page }) => {
+        await watch(page);
+        await page.route('**/api/etablissements', route => route.abort());
+        await open(page, `fr/comparer/?${LONG_NAMES}`);
+        await expect(page.locator('canvas')).toHaveCount(2);
+        await expect.poll(() => page.evaluate(() => window.drawn.texts.length)).toBeGreaterThan(20);
+        const texts = await page.evaluate(() => window.drawn.texts.map(({ text }) => String(text)));
+        expect(texts.filter(text => text === 'undefined')).toEqual([]);
+    });
 });
 
 test.describe('dashboard and rankings', () => {
