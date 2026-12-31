@@ -24,7 +24,8 @@ def value(api, sql):
 @pytest.mark.parametrize("sql", [
     ENDLESS,
     # SQLite does not look at the clock during these two: a large sort, and the preparation of nested views.
-    "SELECT a.id * b.id % 1000003 AS x FROM statistique a, (SELECT id FROM statistique LIMIT 160) b ORDER BY x DESC",
+    # The sort is large enough to reach the time or memory limit on a fast machine too.
+    "SELECT a.id * b.id % 1000003 AS x FROM statistique a, (SELECT id FROM statistique LIMIT 2000) b ORDER BY x DESC",
     f"WITH {TWICE} SELECT COUNT(*) FROM c15",
 ], ids=["endless", "large sort", "nested views"])
 def test_stopped_in_time_while_the_api_answers(api, sql):
