@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://github.com/toufik-ferhat/prodataviz">
+  <a href="https://github.com/Toufik98/prodataviz">
     <img src="frontend/public/favicon.svg" width="80" height="80" alt="ProDataViz Logo" />
   </a>
 </p>
@@ -7,7 +7,11 @@
 <h1 align="center">ProDataViz</h1>
 
 <p align="center">
-  <strong>Interactive analytics platform &amp; SQL learning environment for French Master's graduate employment data (2010 – 2020).</strong>
+  <strong>Explore salaries and employment rates of French master's graduates, 2010 to 2020, then query the same data in SQL: 10 lessons and 20 challenges.</strong>
+</p>
+
+<p align="center">
+  <a href="https://tferhat.com/projects/prodataviz/en/">Open the site</a>
 </p>
 
 <p align="center">
@@ -17,8 +21,8 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Next.js-16-black?logo=next.js" alt="Next.js 16" />
-  <img src="https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi&logoColor=white" alt="FastAPI" />
-  <img src="https://img.shields.io/badge/SQLite-3NF-003B57?logo=sqlite&logoColor=white" alt="SQLite" />
+  <img src="https://img.shields.io/badge/FastAPI-%E2%89%A50.128.8-009688?logo=fastapi&logoColor=white" alt="FastAPI" />
+  <img src="https://img.shields.io/badge/SQLite-7_tables-003B57?logo=sqlite&logoColor=white" alt="SQLite" />
   <img src="https://img.shields.io/badge/Chart.js-4-FF6384?logo=chartdotjs&logoColor=white" alt="Chart.js" />
   <img src="https://img.shields.io/badge/Monaco_Editor-VS_Code-007ACC?logo=visualstudiocode&logoColor=white" alt="Monaco" />
   <img src="https://img.shields.io/badge/i18n-FR_|_EN-f59e0b" alt="i18n" />
@@ -29,17 +33,17 @@
 
 ## Why ProDataViz?
 
-Most SQL learning tools use toy datasets. **ProDataViz** uses **real open-data** — 100 000+ records from [data.gouv.fr](https://data.gouv.fr) covering salaries, employment rates, and career outcomes of French university graduates — to create an immersive, production-grade analytics + education platform.
+Most SQL courses use made-up data. **ProDataViz** uses the graduate employment survey of the French ministry of higher education, published on [data.gouv.fr](https://data.gouv.fr): 19,603 records, that is 19,242 rows by university, discipline and survey, and 361 national rows.
 
 <table>
 <tr>
 <td width="50%">
 
 ### 📊 Analytics Suite
-- **Dashboard** — KPI cards, salary evolution charts, discipline breakdowns
-- **Data Explorer** — Paginated, multi-filter table over 100k+ records
-- **Rankings** — Top universities by salary & employment rate
-- **Compare** — Radar chart to benchmark up to 5 universities
+- **Dashboard** — The national salary published by the ministry, next to the simple mean of universities and its coverage
+- **Data Explorer** — Every row, with filters, sorting, CSV export and shareable addresses
+- **Rankings** — Universities and disciplines by salary and by employment rate, for one survey at a time
+- **Compare** — Up to 5 universities on the same survey; a missing value is said, never drawn as 0
 
 </td>
 <td width="50%">
@@ -57,11 +61,9 @@ Most SQL learning tools use toy datasets. **ProDataViz** uses **real open-data**
 
 ## 🖥️ Screenshots
 
-> **Dark glassmorphic UI** — responsive, premium design with blur effects, gradient accents, and smooth animations.
-
-| Dashboard | SQL Lab | Challenges |
+| Dashboard | Compare | Challenges |
 |:---------:|:-------:|:----------:|
-| ![Dashboard](images/MCD.png) | ![SQL Lab](images/MlD.png) | *Coming soon* |
+| ![Dashboard: figures, national salary by year and ten highest salaries](docs/images/dashboard-en.webp) | ![Compare: three universities on the 2018 survey, two without published data](docs/images/compare-en.webp) | ![Challenge 1 with its reference query](docs/images/challenge-en.webp) |
 
 ---
 
@@ -71,7 +73,7 @@ Most SQL learning tools use toy datasets. **ProDataViz** uses **real open-data**
 prodataviz/
 ├── backend/                 # FastAPI REST API
 │   ├── app/
-│   │   ├── models.py        # 7 SQLAlchemy models (3NF)
+│   │   ├── models.py        # 7 SQLAlchemy models
 │   │   ├── crud.py          # Query layer
 │   │   ├── schemas.py       # Pydantic validation
 │   │   └── routers/         # academies, analytics, sql_lab, statistiques
@@ -86,11 +88,13 @@ prodataviz/
 │   │   ├── sql-lab/         # Full SQL editor
 │   │   └── defis/           # 20 gamified challenges
 │   ├── components/          # Shared UI components
-│   ├── lib/api.js           # Backend API client
+│   ├── lib/                 # API client, address and progress state
+│   ├── e2e/                 # Browser tests
 │   └── messages/            # i18n translation files
 ├── data/                    # Raw CSV + JSON dataset
-├── docs/                    # DB architecture & SQL guide
-└── start.sh                 # One-command launcher
+├── docs/                    # DB architecture, API figures & SQL guide
+├── source/                  # The 2021-2022 university project (MySQL, Pandas)
+└── start.sh                 # Installs, builds the database, runs both servers
 ```
 
 ### Tech Stack
@@ -101,24 +105,21 @@ prodataviz/
 | **Editor** | Monaco Editor | VS Code-grade SQL editing |
 | **Charts** | Chart.js + react-chartjs-2 | Bar, Line, Radar, Doughnut visualizations |
 | **i18n** | next-intl | Seamless French / English |
-| **Backend** | FastAPI, SQLAlchemy 2.0 | Async REST API, ORM |
-| **Database** | SQLite (3NF, 7 tables) | Normalized relational schema |
-| **Styling** | Custom CSS (Glassmorphism) | Premium dark theme, fully responsive |
+| **Backend** | FastAPI, SQLAlchemy 2.0 | REST API, ORM |
+| **Database** | SQLite, 7 tables | One read-only file, built from the open data |
+| **Styling** | Custom CSS (Glassmorphism) | Dark theme, from 360 px wide |
 | **Tooling** | uv, npm | Fast dependency management |
 
-### Database Schema (3NF)
+### Database Schema
 
 ```
-academie ─┬─ etablissement ──┬── statistique ──┬── enquete
-           │                  │                 │
-           └──────────────────┘   discipline ───┘
-                                       │
-                                   domaine
-
-           donnees_nationales (standalone aggregate table)
+academie ──< etablissement ──< statistique >── enquete
+                                   │               │
+                                   ∨               ∧
+              domaine ──< discipline ──< donnees_nationales
 ```
 
-7 tables, fully normalized to Third Normal Form. See [docs/architecture.md](docs/architecture.md) for the complete ERD and indexing strategy.
+19,242 rows in `statistique`, 361 in `donnees_nationales`. See [docs/architecture.md](docs/architecture.md) for the diagram and the indexes.
 
 ---
 
@@ -136,12 +137,14 @@ academie ─┬─ etablissement ──┬── statistique ──┬── enq
 
 ```bash
 # Clone the repo
-git clone https://github.com/toufik-ferhat/prodataviz.git
+git clone https://github.com/Toufik98/prodataviz.git
 cd prodataviz
 
-# Install & seed everything, then launch both servers
-chmod +x start.sh && ./start.sh
+# Install the dependencies, build the database if it is missing, start both servers
+./start.sh
 ```
+
+The script needs ports 3000 and 8000. If one is taken, it stops and closes nothing.
 
 ### Option B: Manual Setup
 
@@ -160,7 +163,7 @@ uv sync
 uv run scripts/seed.py
 
 # Start API server on port 8000
-uv run app/main.py
+uv run uvicorn app.main:app --port 8000
 ```
 
 #### 2. Frontend (new terminal)
@@ -169,15 +172,15 @@ uv run app/main.py
 cd frontend
 
 # Install dependencies
-npm install
+npm ci
 
-# Start dev server on port 3000
-npm run dev
+# Start dev server on port 3000, with the address of the API
+NEXT_PUBLIC_API_URL=http://localhost:8000 npm run dev
 ```
 
 </details>
 
-Open **[http://localhost:3000](http://localhost:3000)** and start exploring!
+Open **[http://localhost:3000/projects/prodataviz/en/](http://localhost:3000/projects/prodataviz/en/)**.
 
 ---
 
@@ -204,7 +207,7 @@ Each lesson includes **theory**, **syntax reference**, **live interactive exampl
 
 ### SQL Challenges (20 Exercises)
 
-Three difficulty tiers with automatic grading:
+Automatic grading, hints, and the reference query on request. Progress stays in the browser and can be erased.
 
 - ⭐ **Beginner (1–5)** — `SELECT`, `WHERE`, `ORDER BY`, `COUNT`, `MAX`
 - ⭐⭐ **Intermediate (6–10)** — `JOIN`, `GROUP BY`, `HAVING`, `CASE WHEN`, subqueries
@@ -219,7 +222,7 @@ A full-featured SQL workbench:
 - **Schema Browser** — click to explore all 7 tables and columns
 - **EXPLAIN Query Plan** — see SQLite execution plans
 - **Complexity Score** — real-time analysis of query efficiency
-- **Result Table** — paginated results with execution time
+- **Result Table** — up to 1,000 rows, with execution time
 - **Limits** — read-only, 2 seconds per query, 2 queries at once (`backend/app/sandbox.py`)
 
 ---
@@ -239,8 +242,9 @@ Full French and English support powered by `next-intl`:
 
 | Document | Description |
 |----------|-------------|
-| [Database Architecture](docs/architecture.md) | ERD, 3NF justification, indexing strategy |
-| [SQL Guide & Challenges](docs/sql_guide.md) | All 20 challenges with solutions |
+| [Database Architecture](docs/architecture.md) | Diagram, data model, indexes |
+| [What the figures say](docs/api-chiffres.md) | National values, simple means, missing values (in French) |
+| [SQL Guide](docs/sql_guide.md) | 15 more exercises with solutions; those of the 20 challenges are on the site |
 
 ---
 
@@ -250,7 +254,7 @@ Contributions are welcome! Here's how:
 
 1. **Fork** the repository
 2. **Create** a feature branch (`git checkout -b feature/amazing-feature`)
-3. **Test** the backend (`cd backend && uv run --extra test pytest`)
+3. **Test** the backend (`cd backend && uv run --extra test pytest`), then the site: with both servers built and running, `cd frontend && npx playwright install chromium && npm test`
 4. **Commit** your changes (`git commit -m 'Add amazing feature'`)
 5. **Push** to the branch (`git push origin feature/amazing-feature`)
 6. **Open** a Pull Request
@@ -265,14 +269,8 @@ This project is licensed under the MIT License — see the [LICENSE](LICENSE) fi
 
 ## 👥 Authors
 
-<table>
-<tr>
-<td align="center"><strong>Toufik FERHAT</strong></td>
-<td align="center"><strong>Asma DAGMOUNE</strong></td>
-</tr>
-</table>
-
-> University project — Information Systems
+- **2021-2022, university project** by Toufik Ferhat and Asma Dagmoune: data model, MySQL and Pandas. It is kept in [`source/`](source/).
+- **2026, the current application** by Toufik Ferhat: FastAPI, SQLite and Next.js, with the SQL lessons and challenges.
 
 ---
 
