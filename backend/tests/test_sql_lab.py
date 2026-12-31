@@ -1,0 +1,143 @@
+"""Visitors' SQL: what it may read, what it cannot do, and what it cannot use up."""
+import hashlib
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+
+from conftest import DATABASE
+
+ENDLESS = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT COUNT(*) FROM n"
+TWICE = ", ".join(["c0 AS (SELECT id FROM statistique)"] + [f"c{i} AS (SELECT a.id FROM c{i-1} a, c{i-1} b)" for i in range(1, 16)])
+
+
+def execute(api, sql, lang="fr"):
+    return api.post("/sql/execute", params={"lang": lang}, json={"sql": sql})
+
+
+def value(api, sql):
+    r = execute(api, sql)
+    assert r.status_code == 200, r.text
+    return list(r.json()["rows"][0].values())[0]
+
+
+@pytest.mark.parametrize("sql", [
+    ENDLESS,
+    # SQLite does not look at the clock during these two: a large sort, and the preparation of nested views.
+    "SELECT a.id * b.id % 1000003 AS x FROM statistique a, (SELECT id FROM statistique LIMIT 160) b ORDER BY x DESC",
+    f"WITH {TWICE} SELECT COUNT(*) FROM c15",
+], ids=["endless", "large sort", "nested views"])
+def test_stopped_in_time_while_the_api_answers(api, sql):
+    with ThreadPoolExecutor() as pool:
+        start = time.monotonic()
+        query = pool.submit(execute, api, sql)
+        time.sleep(0.3)
+        for _ in range(5):
+            before = time.monotonic()
+            assert api.get("/academies").status_code == 200
+            assert time.monotonic() - before < 1
+        r = query.result()
+    assert time.monotonic() - start < 3
+    assert r.status_code == 400 and ("2 secondes" in r.json()["detail"] or "mémoire" in r.json()["detail"])
+
+
+@pytest.mark.parametrize("path", ["/sql/explain", "/sql/challenges/1/submit"])
+def test_other_entry_points_are_stopped_too(api, path):
+    start = time.monotonic()
+    r = api.post(path, json={"sql": f"WITH {TWICE} SELECT COUNT(*) FROM c15"})
+    assert r.status_code == 400 and time.monotonic() - start < 3
+
+
+def test_two_queries_at_once(api):
+    with ThreadPoolExecutor() as pool:
+        running = [pool.submit(execute, api, ENDLESS) for _ in range(2)]
+        time.sleep(0.5)
+        start = time.monotonic()
+        refused = [execute(api, "SELECT 1", lang) for lang in ("fr", "en")]
+        assert api.get("/academies").status_code == 200
+        assert time.monotonic() - start < 1
+        assert [r.result().status_code for r in running] == [400, 400]
+    assert [r.status_code for r in refused] == [503, 503]
+    assert refused[0].json()["detail"].startswith("Trop de requêtes") and refused[1].json()["detail"].startswith("Too many")
+    assert refused[0].headers["retry-after"]
+    assert value(api, "SELECT 1") == 1  # the places are free again
+
+
+@pytest.mark.parametrize("sql", [
+    "INSERT INTO domaine VALUES ('x', 'x')",
+    "WITH x AS (SELECT 1) DELETE FROM statistique",
+    "WITH x AS (SELECT 1) UPDATE domaine SET nom = 'x'",
+    "EXPLAIN DELETE FROM statistique",
+    "SELECT 1; DELETE FROM statistique",
+    "CREATE TEMP TABLE t (x)",
+    "ATTACH DATABASE '/tmp/x.db' AS x",
+    "VACUUM INTO '/tmp/x.db'",
+    "PRAGMA query_only = OFF",
+    "/* SELECT */ DROP TABLE statistique",
+    "SELECT load_extension('x')",
+    "SELECT readfile('/etc/passwd')",
+    "SELECT writefile('/tmp/x', 'x')",
+])
+def test_cannot_write_nor_reach_files(api, sql):
+    before = hashlib.sha256(DATABASE.read_bytes()).digest()
+    for lang in ("fr", "en"):
+        r = execute(api, sql, lang)
+        assert r.status_code == 400 and r.json()["detail"]
+    assert hashlib.sha256(DATABASE.read_bytes()).digest() == before
+
+
+def test_writes_are_refused_by_sqlite_itself():
+    """Without the check on the first word."""
+    import sqlite3
+    from app.sandbox_child import open_readonly
+
+    connection = open_readonly(f"{DATABASE.as_uri()}?mode=ro")
+    for sql in ("DELETE FROM statistique", "ATTACH ':memory:' AS x", "PRAGMA temp_store = FILE", "CREATE TEMP TABLE t (x)"):
+        with pytest.raises(sqlite3.DatabaseError, match="not authorized"):
+            connection.execute(sql)
+    connection.set_authorizer(None)
+    with pytest.raises(sqlite3.OperationalError, match="readonly"):
+        connection.execute("DELETE FROM statistique")
+
+
+@pytest.mark.parametrize("sql, expected", [
+    ("SELECT REPLACE('a-b', '-', '+')", "a+b"),
+    ("SELECT 'delete; drop -- update' ; -- fin", "delete; drop -- update"),
+    ("SELECT 'l''été /* ; */' /* ; delete */", "l'été /* ; */"),
+    ("-- un commentaire\nSELECT \"nom\" AS \"create ; --\" FROM academie WHERE id = 'A01'", "Paris"),
+    ("SELECT '12:30'", "12:30"),
+    ("SELECT x'ff00'", "x'ff00'"),
+    ("SELECT 9e999", "inf"),
+])
+def test_harmless_queries_pass(api, sql, expected):
+    assert value(api, sql) == expected
+
+
+def test_sizes(api):
+    r = execute(api, "SELECT group_concat(hex(zeroblob(50))) FROM statistique")
+    assert r.status_code == 400 and "trop longue" in r.json()["detail"]
+    r = execute(api, "SELECT hex(zeroblob(10000)) FROM statistique")
+    assert r.status_code == 200 and r.json()["truncated"] and len(r.content) < 1_200_000
+    r = execute(api, "SELECT id FROM statistique LIMIT 1000")
+    assert r.json()["row_count"] == 1000 and not r.json()["truncated"]
+    r = execute(api, "SELECT id FROM statistique")
+    assert r.json()["row_count"] == 1000 and r.json()["truncated"]
+    r = execute(api, "SELECT 1 " + " " * 20_000, "en")
+    assert r.status_code == 400 and "too long" in r.json()["detail"]
+
+
+def test_columns_with_the_same_name(api):
+    r = execute(api, "SELECT e.nom, a.nom FROM etablissement e JOIN academie a ON a.id = e.id_academie WHERE a.id = 'A01' LIMIT 1").json()
+    assert len(r["columns"]) == 2 == len(set(r["columns"])) and r["columns"][0] == "nom"
+    assert r["rows"][0][r["columns"][1]] == "Paris" != r["rows"][0]["nom"]
+
+
+def test_messages_follow_the_language(api):
+    assert execute(api, "SELECT nope", "fr").json()["detail"].startswith("Erreur SQL : no such column")
+    assert execute(api, "SELECT nope", "en").json()["detail"].startswith("SQL error: no such column")
+    assert "2 seconds" in execute(api, ENDLESS, "en").json()["detail"]
+
+
+def test_explain(api):
+    r = api.post("/sql/explain", json={"sql": "EXPLAIN QUERY PLAN SELECT * FROM statistique WHERE code_discipline = 'disc16'"}).json()
+    assert r["uses_index"] and r["plan"][0]["detail"].startswith("SEARCH")

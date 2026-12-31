@@ -87,7 +87,7 @@
     "shortcut_hint": "Ctrl+Enter pour exécuter",
     "tab_results": "Résultats",
     "time_ms": "{time} ms",
-    "badge_truncated": "Tronqué à 1000",
+    "badge_truncated": "Résultat tronqué",
     "empty_state": "Écrivez une requête SQL et cliquez sur Exécuter",
     "complexity_index_ok": "Index utilisé",
     "complexity_no_index": "Pas d'index",

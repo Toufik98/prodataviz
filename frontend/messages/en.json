@@ -87,7 +87,7 @@
     "shortcut_hint": "Ctrl+Enter to run",
     "tab_results": "Results",
     "time_ms": "{time} ms",
-    "badge_truncated": "Truncated to 1000",
+    "badge_truncated": "Truncated result",
     "empty_state": "Write an SQL query and click Run",
     "complexity_index_ok": "Index used",
     "complexity_no_index": "No index used",

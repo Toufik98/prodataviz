@@ -220,6 +220,7 @@ Un atelier SQL complet :
 - **EXPLAIN Query Plan** — visualisez les plans d'exécution SQLite
 - **Score de complexité** — analyse en temps réel de l'efficacité des requêtes
 - **Table de résultats** — résultats paginés avec temps d'exécution
+- **Limites** — lecture seule, 2 secondes par requête, 2 requêtes à la fois (`backend/app/sandbox.py`)
 
 ---
 
@@ -249,9 +250,10 @@ Les contributions sont les bienvenues ! Voici comment :
 
 1. **Forkez** le dépôt
 2. **Créez** une branche feature (`git checkout -b feature/super-fonctionnalité`)
-3. **Committez** vos changements (`git commit -m 'Ajout super fonctionnalité'`)
-4. **Pushez** la branche (`git push origin feature/super-fonctionnalité`)
-5. **Ouvrez** une Pull Request
+3. **Testez** le backend (`cd backend && uv run --extra test pytest`)
+4. **Committez** vos changements (`git commit -m 'Ajout super fonctionnalité'`)
+5. **Pushez** la branche (`git push origin feature/super-fonctionnalité`)
+6. **Ouvrez** une Pull Request
 
 ---
 

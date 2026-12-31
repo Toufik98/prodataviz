@@ -48,10 +48,9 @@ LIMIT 10;`;
         setError(null);
         setExplain(null);
         try {
-            const [res, exp] = await Promise.all([
-                apiPost(`/api/sql/execute?lang=${locale}`, { sql }),
-                apiPost(`/api/sql/explain?lang=${locale}`, { sql }),
-            ]);
+            // One after the other: the API runs few queries at once, all visitors included.
+            const res = await apiPost(`/api/sql/execute?lang=${locale}`, { sql });
+            const exp = await apiPost(`/api/sql/explain?lang=${locale}`, { sql });
             setResult(res);
             setExplain(exp);
             setActiveTab('results');
