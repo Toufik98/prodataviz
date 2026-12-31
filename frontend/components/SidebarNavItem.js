@@ -2,24 +2,22 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 
 export default function SidebarNavItem({ href, label, icon, section }) {
     const t = useTranslations();
+    const locale = useLocale();
     const pathname = usePathname();
 
     if (section) {
         return <div className="nav-section">{t(section)}</div>;
     }
 
-    // Handle paths like /fr/explorer to match with /explorer
-    const isActive = pathname.endsWith(href) && (pathname === href || pathname === `/fr${href}` || pathname === `/en${href}` || (href === '/' && (pathname === '/fr' || pathname === '/en')));
+    const target = `/${locale}${href === '/' ? '' : href}/`;
+    const isActive = `${pathname.replace(/\/$/, '')}/` === target;
 
     return (
-        <Link
-            href={href}
-            className={`nav-link ${isActive ? 'active' : ''}`}
-        >
+        <Link href={target} className={`nav-link ${isActive ? 'active' : ''}`} aria-current={isActive ? 'page' : undefined}>
             <span className="icon">{icon}</span>
             {t(label)}
         </Link>

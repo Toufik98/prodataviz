@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://github.com/toufik-ferhat/prodataviz">
+  <a href="https://github.com/Toufik98/prodataviz">
     <img src="frontend/public/favicon.svg" width="80" height="80" alt="Logo ProDataViz" />
   </a>
 </p>
@@ -7,7 +7,11 @@
 <h1 align="center">ProDataViz</h1>
 
 <p align="center">
-  <strong>Plateforme d'analyse interactive &amp; environnement d'apprentissage SQL pour les données d'insertion professionnelle des diplômés de Master en France (2010 – 2020).</strong>
+  <strong>Explorer les salaires et l'emploi des diplômés de master en France, de 2010 à 2020, puis interroger les mêmes données en SQL : 10 leçons et 20 défis.</strong>
+</p>
+
+<p align="center">
+  <a href="https://tferhat.com/projects/prodataviz/fr/">Ouvrir le site</a>
 </p>
 
 <p align="center">
@@ -17,8 +21,8 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Next.js-16-black?logo=next.js" alt="Next.js 16" />
-  <img src="https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi&logoColor=white" alt="FastAPI" />
-  <img src="https://img.shields.io/badge/SQLite-3NF-003B57?logo=sqlite&logoColor=white" alt="SQLite" />
+  <img src="https://img.shields.io/badge/FastAPI-%E2%89%A50.128.8-009688?logo=fastapi&logoColor=white" alt="FastAPI" />
+  <img src="https://img.shields.io/badge/SQLite-7_tables-003B57?logo=sqlite&logoColor=white" alt="SQLite" />
   <img src="https://img.shields.io/badge/Chart.js-4-FF6384?logo=chartdotjs&logoColor=white" alt="Chart.js" />
   <img src="https://img.shields.io/badge/Monaco_Editor-VS_Code-007ACC?logo=visualstudiocode&logoColor=white" alt="Monaco" />
   <img src="https://img.shields.io/badge/i18n-FR_|_EN-f59e0b" alt="i18n" />
@@ -29,24 +33,24 @@
 
 ## Pourquoi ProDataViz ?
 
-La plupart des outils d'apprentissage SQL utilisent des jeux de données fictifs. **ProDataViz** exploite de **vraies données ouvertes** — plus de 100 000 enregistrements provenant de [data.gouv.fr](https://data.gouv.fr) couvrant les salaires, taux d'insertion et parcours professionnels des diplômés universitaires français — pour créer une plateforme d'analyse et d'éducation de niveau professionnel.
+La plupart des cours de SQL utilisent des données inventées. **ProDataViz** utilise l'enquête d'insertion professionnelle du ministère de l'Enseignement supérieur, publiée sur [data.gouv.fr](https://data.gouv.fr) : 19 603 enregistrements, soit 19 242 lignes par université, discipline et enquête, et 361 lignes nationales.
 
 <table>
 <tr>
 <td width="50%">
 
 ### 📊 Suite Analytique
-- **Dashboard** — Cartes KPI, évolution des salaires, répartition par discipline
-- **Explorateur** — Table paginée avec filtres dynamiques sur 100k+ données
-- **Classements** — Top universités par salaire et taux d'insertion
-- **Comparer** — Graphique radar pour comparer jusqu'à 5 universités
+- **Tableau de bord** — Le salaire national publié par le ministère, à côté de la moyenne simple des universités et de sa couverture
+- **Explorateur** — Toutes les lignes, avec filtres, tri, export CSV et adresses à partager
+- **Classements** — Universités et disciplines par salaire et par taux d'insertion, pour une enquête à la fois
+- **Comparer** — Jusqu'à 5 universités sur la même enquête ; une valeur absente est dite, jamais tracée à 0
 
 </td>
 <td width="50%">
 
 ### 🎓 Apprentissage SQL
 - **Apprendre SQL** — 10 leçons interactives du SELECT aux fonctions de fenêtrage
-- **SQL Lab** — Éditeur Monaco, navigateur de schéma, plans EXPLAIN, score de complexité
+- **Atelier SQL** — Éditeur Monaco, navigateur de schéma, plans EXPLAIN, score de complexité
 - **20 Défis** — Exercices progressifs gamifiés avec correction automatique et visualisations
 
 </td>
@@ -57,11 +61,9 @@ La plupart des outils d'apprentissage SQL utilisent des jeux de données fictifs
 
 ## 🖥️ Captures d'écran
 
-> **Interface dark glassmorphique** — design responsive et premium avec effets de flou, accents dégradés et animations fluides.
-
-| Dashboard | SQL Lab | Défis |
-|:---------:|:-------:|:-----:|
-| ![Dashboard](images/MCD.png) | ![SQL Lab](images/MlD.png) | *Bientôt* |
+| Tableau de bord | Comparer | Défis |
+|:---------:|:--------:|:-----:|
+| ![Tableau de bord : volumes, salaire national par année et dix salaires les plus élevés](docs/images/dashboard-fr.webp) | ![Comparer : Lille, Bordeaux et Lorraine en informatique, enquête 2018, avec la valeur nationale](docs/images/compare-fr.webp) | ![Défi 1 et sa requête de référence](docs/images/challenge-fr.webp) |
 
 ---
 
@@ -71,14 +73,14 @@ La plupart des outils d'apprentissage SQL utilisent des jeux de données fictifs
 prodataviz/
 ├── backend/                 # API REST FastAPI
 │   ├── app/
-│   │   ├── models.py        # 7 modèles SQLAlchemy (3NF)
+│   │   ├── models.py        # 7 modèles SQLAlchemy
 │   │   ├── crud.py          # Couche requêtes
 │   │   ├── schemas.py       # Validation Pydantic
 │   │   └── routers/         # academies, analytics, sql_lab, statistiques
 │   └── scripts/seed.py      # Pipeline ETL CSV → SQLite
 ├── frontend/                # Next.js 16 (App Router)
 │   ├── app/[locale]/        # Pages i18n (fr / en)
-│   │   ├── page.js          # Dashboard
+│   │   ├── page.js          # Tableau de bord
 │   │   ├── explorer/        # Explorateur de données
 │   │   ├── classements/     # Classements
 │   │   ├── comparer/        # Comparateur d'universités
@@ -86,14 +88,16 @@ prodataviz/
 │   │   ├── sql-lab/         # Éditeur SQL complet
 │   │   └── defis/           # 20 défis gamifiés
 │   ├── components/          # Composants UI partagés
-│   ├── lib/api.js           # Client API backend
+│   ├── lib/                 # Client API, choix dans l'adresse, progression
+│   ├── e2e/                 # Essais dans le navigateur
 │   └── messages/            # Fichiers de traduction i18n
 ├── data/                    # Jeu de données CSV + JSON
-├── docs/                    # Architecture BDD & guide SQL
-└── start.sh                 # Lanceur en une commande
+├── docs/                    # Architecture BDD, chiffres de l'API & guide SQL
+├── source/                  # Le projet universitaire de 2021-2022 (MySQL, Pandas)
+└── start.sh                 # Installe, construit la base, lance les deux serveurs
 ```
 
-### Stack Technique
+### Outils techniques
 
 | Couche | Technologie | Rôle |
 |--------|------------|------|
@@ -101,24 +105,21 @@ prodataviz/
 | **Éditeur** | Monaco Editor | Édition SQL niveau VS Code |
 | **Graphiques** | Chart.js + react-chartjs-2 | Visualisations Bar, Line, Radar, Doughnut |
 | **i18n** | next-intl | Français / Anglais transparent |
-| **Backend** | FastAPI, SQLAlchemy 2.0 | API REST asynchrone, ORM |
-| **Base de données** | SQLite (3NF, 7 tables) | Schéma relationnel normalisé |
-| **Design** | CSS sur mesure (Glassmorphism) | Thème sombre premium, responsive |
+| **Backend** | FastAPI, SQLAlchemy 2.0 | API REST, ORM |
+| **Base de données** | SQLite, 7 tables | Un fichier en lecture seule, construit depuis les données ouvertes |
+| **Design** | CSS sur mesure (Glassmorphism) | Thème sombre, à partir de 360 px de large |
 | **Outillage** | uv, npm | Gestion rapide des dépendances |
 
-### Schéma de la Base (3NF)
+### Schéma de la Base
 
 ```
-academie ─┬─ etablissement ──┬── statistique ──┬── enquete
-           │                  │                 │
-           └──────────────────┘   discipline ───┘
-                                       │
-                                   domaine
-
-           donnees_nationales (table agrégée indépendante)
+academie ──< etablissement ──< statistique >── enquete
+                                   │               │
+                                   ∨               ∧
+              domaine ──< discipline ──< donnees_nationales
 ```
 
-7 tables, entièrement normalisées en troisième forme normale. Voir [docs/architecture.md](docs/architecture.md) pour l'ERD complet et la stratégie d'indexation.
+19 242 lignes dans `statistique`, 361 dans `donnees_nationales`. Voir [docs/architecture.md](docs/architecture.md) pour le diagramme et les index.
 
 ---
 
@@ -136,12 +137,14 @@ academie ─┬─ etablissement ──┬── statistique ──┬── enq
 
 ```bash
 # Cloner le dépôt
-git clone https://github.com/toufik-ferhat/prodataviz.git
+git clone https://github.com/Toufik98/prodataviz.git
 cd prodataviz
 
-# Installer, alimenter la BDD et lancer les deux serveurs
-chmod +x start.sh && ./start.sh
+# Installer les dépendances, construire la base si elle manque, lancer les deux serveurs
+./start.sh
 ```
+
+Le script a besoin des ports 3000 et 8000. Si l'un est pris, il s'arrête sans rien fermer.
 
 ### Option B : Installation manuelle
 
@@ -160,7 +163,7 @@ uv sync
 uv run scripts/seed.py
 
 # Lancer le serveur API sur le port 8000
-uv run app/main.py
+uv run uvicorn app.main:app --port 8000
 ```
 
 #### 2. Frontend (nouveau terminal)
@@ -169,15 +172,15 @@ uv run app/main.py
 cd frontend
 
 # Installer les dépendances
-npm install
+npm ci
 
-# Lancer le serveur de développement sur le port 3000
-npm run dev
+# Lancer le serveur de développement sur le port 3000, avec l'adresse de l'API
+NEXT_PUBLIC_API_URL=http://localhost:8000 npm run dev
 ```
 
 </details>
 
-Ouvrez **[http://localhost:3000](http://localhost:3000)** et commencez à explorer !
+Ouvrez **[http://localhost:3000/projects/prodataviz/fr/](http://localhost:3000/projects/prodataviz/fr/)**.
 
 ---
 
@@ -204,14 +207,14 @@ Chaque leçon comprend une **théorie**, une **référence syntaxique**, un **ex
 
 ### Défis SQL (20 Exercices)
 
-Trois niveaux de difficulté avec correction automatique :
+Correction automatique, indices, et requête de référence à la demande. La progression reste dans le navigateur et peut être effacée.
 
 - ⭐ **Débutant (1–5)** — `SELECT`, `WHERE`, `ORDER BY`, `COUNT`, `MAX`
 - ⭐⭐ **Intermédiaire (6–10)** — `JOIN`, `GROUP BY`, `HAVING`, `CASE WHEN`, sous-requêtes
 - ⭐⭐⭐ **Avancé (11–15)** — `RANK()`, `LAG()`, `ROW_NUMBER()`, CTE, requêtes complexes
 - 📊 **Visualisation (16–20)** — Défis produisant des graphiques **Bar, Line, Doughnut et Multi-line**
 
-### SQL Lab
+### Atelier SQL
 
 Un atelier SQL complet :
 
@@ -219,7 +222,7 @@ Un atelier SQL complet :
 - **Navigateur de schéma** — cliquez pour explorer les 7 tables et colonnes
 - **EXPLAIN Query Plan** — visualisez les plans d'exécution SQLite
 - **Score de complexité** — analyse en temps réel de l'efficacité des requêtes
-- **Table de résultats** — résultats paginés avec temps d'exécution
+- **Table de résultats** — jusqu'à 1 000 lignes, avec le temps d'exécution
 - **Limites** — lecture seule, 2 secondes par requête, 2 requêtes à la fois (`backend/app/sandbox.py`)
 
 ---
@@ -239,8 +242,10 @@ Support complet français et anglais grâce à `next-intl` :
 
 | Document | Description |
 |----------|-------------|
-| [Architecture de la BDD](docs/architecture.md) | ERD, justification 3NF, stratégie d'indexation |
-| [Guide SQL & Défis](docs/sql_guide.md) | Les 20 défis avec solutions |
+| [Architecture de la BDD](docs/architecture.md) | Diagramme, modèle de données, index |
+| [Ce que disent les chiffres](docs/api-chiffres.md) | Valeurs nationales, moyennes simples, valeurs absentes |
+| [Référence de l'API](https://tferhat.com/projects/prodataviz/api/docs) | Toutes les routes, à essayer dans le navigateur |
+| [Guide SQL](docs/sql_guide.md) | 15 autres exercices avec solutions ; celles des 20 défis sont sur le site |
 
 ---
 
@@ -250,7 +255,7 @@ Les contributions sont les bienvenues ! Voici comment :
 
 1. **Forkez** le dépôt
 2. **Créez** une branche feature (`git checkout -b feature/super-fonctionnalité`)
-3. **Testez** le backend (`cd backend && uv run --extra test pytest`)
+3. **Testez** le backend (`cd backend && uv run --extra test pytest`), puis le site : les deux serveurs construits et lancés, `cd frontend && npx playwright install chromium && npm test`
 4. **Committez** vos changements (`git commit -m 'Ajout super fonctionnalité'`)
 5. **Pushez** la branche (`git push origin feature/super-fonctionnalité`)
 6. **Ouvrez** une Pull Request
@@ -265,14 +270,8 @@ Ce projet est sous licence MIT — voir le fichier [LICENSE](LICENSE) pour plus 
 
 ## 👥 Auteurs
 
-<table>
-<tr>
-<td align="center"><strong>Toufik FERHAT</strong></td>
-<td align="center"><strong>Asma DAGMOUNE</strong></td>
-</tr>
-</table>
-
-> Projet universitaire — Systèmes d'Information
+- **2021-2022, projet universitaire** de Toufik Ferhat et Asma Dagmoune : modèle de données, MySQL et Pandas. Il est gardé dans [`source/`](source/).
+- **2026, l'application actuelle** de Toufik Ferhat : FastAPI, SQLite et Next.js, avec les leçons et les défis SQL.
 
 ---
 

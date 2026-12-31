@@ -1,28 +1,17 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
-import dynamic from 'next/dynamic';
+import { useState } from 'react';
 import { Bar, Line, Doughnut } from 'react-chartjs-2';
-import {
-    Chart as ChartJS, CategoryScale, LinearScale, BarElement,
-    LineElement, PointElement, ArcElement, Title, Tooltip, Legend, Filler,
-} from 'chart.js';
-import { apiFetch, apiPost } from '@/lib/api';
 import { useTranslations, useLocale } from 'next-intl';
-import { Star, Target, Lightbulb, Play, Loader2, XCircle, CheckCircle2, LockOpen, BarChart3, TrendingUp } from 'lucide-react';
-
-const Editor = dynamic(() => import('@monaco-editor/react'), { ssr: false });
-
-ChartJS.register(
-    CategoryScale, LinearScale, BarElement, LineElement,
-    PointElement, ArcElement, Title, Tooltip, Legend, Filler
-);
-
-const VIZ_COLORS = [
-    '#6366f1', '#a855f7', '#ec4899', '#f59e0b',
-    '#10b981', '#3b82f6', '#ef4444', '#8b5cf6',
-    '#06b6d4', '#84cc16',
-];
+import { Star, Target, Lightbulb, Play, Loader2, XCircle, CheckCircle2, LockOpen, BarChart3 } from 'lucide-react';
+import ProgressCard from '@/components/ProgressCard';
+import SqlEditor from '@/components/SqlEditor';
+import { LoadError, Loading, useErrorText } from '@/components/Status';
+import { apiPost } from '@/lib/api';
+import { COLORS, GRID, LEGEND, TOOLTIP } from '@/lib/charts';
+import { useProgress } from '@/lib/progress';
+import { useApi } from '@/lib/useApi';
+import { useQueryState } from '@/lib/useQueryState';
 
 /* Chart component for visualization challenges */
 function ResultChart({ vizType, vizConfig, rows }) {
@@ -36,17 +25,11 @@ function ResultChart({ vizType, vizConfig, rows }) {
         responsive: true,
         plugins: {
             legend: { display: false },
-            tooltip: {
-                backgroundColor: 'rgba(17, 24, 39, 0.9)',
-                titleFont: { family: "'Inter', sans-serif", size: 13 },
-                bodyFont: { family: "'Inter', sans-serif", size: 12 },
-                padding: 10, cornerRadius: 8,
-                borderColor: 'rgba(255, 255, 255, 0.1)', borderWidth: 1,
-            },
+            tooltip: TOOLTIP,
         },
         scales: {
-            x: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(255,255,255,0.05)' } },
-            y: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(255,255,255,0.05)' } },
+            x: { ticks: { color: '#94a3b8' }, grid: GRID },
+            y: { ticks: { color: '#94a3b8' }, grid: GRID },
         },
     };
 
@@ -55,7 +38,7 @@ function ResultChart({ vizType, vizConfig, rows }) {
             <Bar
                 data={{
                     labels: rows.map(r => r[xKey]),
-                    datasets: [{ label: chartLabel, data: rows.map(r => r[yKey]), backgroundColor: VIZ_COLORS, borderRadius: 8, borderSkipped: false }],
+                    datasets: [{ label: chartLabel, data: rows.map(r => r[yKey]), backgroundColor: COLORS[0], borderRadius: 8, borderSkipped: false }],
                 }}
                 options={baseChartOpts}
             />
@@ -67,7 +50,7 @@ function ResultChart({ vizType, vizConfig, rows }) {
             <Bar
                 data={{
                     labels: rows.map(r => r[cfg.y]),
-                    datasets: [{ label: chartLabel, data: rows.map(r => r[cfg.x]), backgroundColor: VIZ_COLORS, borderRadius: 8, borderSkipped: false }],
+                    datasets: [{ label: chartLabel, data: rows.map(r => r[cfg.x]), backgroundColor: COLORS[0], borderRadius: 8, borderSkipped: false }],
                 }}
                 options={{ ...baseChartOpts, indexAxis: 'y', scales: { ...baseChartOpts.scales, y: { ...baseChartOpts.scales.y, ticks: { ...baseChartOpts.scales.y.ticks, font: { size: 11 } }, grid: { display: false } } } }}
             />
@@ -82,7 +65,7 @@ function ResultChart({ vizType, vizConfig, rows }) {
                     datasets: [{
                         label: chartLabel, data: rows.map(r => r[yKey]),
                         borderColor: '#6366f1', backgroundColor: 'rgba(99, 102, 241, 0.15)',
-                        fill: true, tension: 0.4, pointRadius: 5,
+                        fill: true, pointRadius: 5,
                         pointBackgroundColor: '#6366f1', pointBorderColor: '#fff', pointBorderWidth: 2,
                     }],
                 }}
@@ -102,12 +85,12 @@ function ResultChart({ vizType, vizConfig, rows }) {
                         label: k, data: rows.map(r => r[k]),
                         borderColor: lineColors[i % lineColors.length],
                         backgroundColor: `${lineColors[i % lineColors.length]}20`,
-                        fill: false, tension: 0.4, pointRadius: 4,
+                        fill: false, pointRadius: 4,
                         pointBackgroundColor: lineColors[i % lineColors.length],
                         pointBorderColor: '#fff', pointBorderWidth: 2,
                     })),
                 }}
-                options={{ ...baseChartOpts, plugins: { ...baseChartOpts.plugins, legend: { display: true, labels: { color: '#e2e8f0', font: { size: 12, family: 'Inter' } } } } }}
+                options={{ ...baseChartOpts, plugins: { ...baseChartOpts.plugins, legend: LEGEND } }}
             />
         );
     }
@@ -118,7 +101,7 @@ function ResultChart({ vizType, vizConfig, rows }) {
                 <Doughnut
                     data={{
                         labels: rows.map(r => r[xKey]),
-                        datasets: [{ data: rows.map(r => r[yKey]), backgroundColor: VIZ_COLORS, borderWidth: 2, borderColor: 'rgba(5,7,13,0.8)' }],
+                        datasets: [{ data: rows.map(r => r[yKey]), backgroundColor: COLORS, borderWidth: 2, borderColor: 'rgba(5,7,13,0.8)' }],
                     }}
                     options={{
                         responsive: true,
@@ -135,241 +118,248 @@ function ResultChart({ vizType, vizConfig, rows }) {
     return null;
 }
 
-export default function Defis() {
+const GRADE_COLORS = { A: 'var(--success)', B: 'var(--info)', C: 'var(--warning)', D: '#fb923c', F: 'var(--danger)' };
+const gradeColor = grade => GRADE_COLORS[grade] || 'var(--text-muted)';
+
+/* The reference query, asked for only when the visitor wants to see it */
+function Solution({ id, locale }) {
     const t = useTranslations('Defis');
-    const locale = useLocale();
-    const [challenges, setChallenges] = useState([]);
-    const [active, setActive] = useState(null);
-    const [detail, setDetail] = useState(null);
-    const [sql, setSql] = useState('');
+    const [open, setOpen] = useState(false);
+    const solution = useApi(open ? `/api/sql/challenges/${id}/solution?lang=${locale}` : null);
+
+    return (
+        <div className="card" style={{ marginBottom: 24 }}>
+            <button type="button" className="btn btn-secondary btn-sm" aria-expanded={open} aria-controls="solution" onClick={() => setOpen(!open)}>
+                {open ? <LockOpen size={16} aria-hidden="true" /> : <Lightbulb size={16} aria-hidden="true" />}
+                {open ? t('btn_hide_solution') : t('btn_show_solution')}
+            </button>
+            <div id="solution">
+                {solution.loading && <Loading />}
+                {solution.error && <LoadError error={solution.error} onRetry={solution.retry} />}
+                {solution.data && (
+                    <>
+                        <h2 className="solution-title">{t('solution_title')}</h2>
+                        <pre className="solution-sql" tabIndex={0}>{solution.data.sql}</pre>
+                        <p className="chart-note">{solution.data.explanation}</p>
+                    </>
+                )}
+            </div>
+        </div>
+    );
+}
+
+function Challenge({ detail, locale, onSolved }) {
+    const t = useTranslations('Defis');
+    const errorText = useErrorText();
+    const [sql, setSql] = useState(t('comment_default'));
     const [result, setResult] = useState(null);
     const [error, setError] = useState(null);
     const [loading, setLoading] = useState(false);
-    const [showSolution, setShowSolution] = useState(false);
     const [showHints, setShowHints] = useState(0);
-    const [solved, setSolved] = useState({});
 
-    useEffect(() => {
-        apiFetch(`/api/sql/challenges?lang=${locale}`).then(setChallenges);
-    }, [locale]);
-
-    const openChallenge = async (id) => {
-        setActive(id);
-        setResult(null);
-        setError(null);
-        setShowSolution(false);
-        setShowHints(0);
-        setSql(t('comment_default'));
-        const d = await apiFetch(`/api/sql/challenges/${id}?lang=${locale}`);
-        setDetail(d);
-    };
-
-    const submit = useCallback(async () => {
-        if (!active) return;
+    const submit = async (query = sql) => {
+        if (loading) return;
         setLoading(true);
         setError(null);
         try {
-            const res = await apiPost(`/api/sql/challenges/${active}/submit?lang=${locale}`, { sql });
+            const res = await apiPost(`/api/sql/challenges/${detail.id}/submit?lang=${locale}`, { sql: query });
             setResult(res);
-            if (res.correct) {
-                setSolved(prev => ({ ...prev, [active]: Math.max(prev[active] || 0, res.user_score) }));
-            }
+            if (res.correct) onSolved(res.user_score);
         } catch (e) {
-            setError(e.message);
+            setResult(null);
+            setError(errorText(e));
         }
         setLoading(false);
-    }, [active, sql]);
-
-    const gradeColor = (grade) => {
-        const map = { A: 'var(--success)', B: 'var(--info)', C: 'var(--warning)', D: '#fb923c', F: 'var(--danger)' };
-        return map[grade] || 'var(--text-muted)';
     };
 
-    const solvedCount = Object.keys(solved).length;
+    return (
+        <>
+            {/* Question */}
+            <div className="card" style={{ marginBottom: 24 }}>
+                <h2 style={{ fontWeight: 700, marginBottom: 12, fontSize: '1.05rem', color: 'var(--accent-light)' }}>
+                    <Target size={18} /> {t('question')}
+                </h2>
+                <p style={{ fontSize: '1rem', lineHeight: 1.7 }}>{detail.question}</p>
 
-    if (active && detail) {
-        return (
-            <>
-                <div className="page-header">
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-                        <button className="btn btn-secondary btn-sm" onClick={() => { setActive(null); setDetail(null); setResult(null); }}>
-                            ← {t('btn_back')}
-                        </button>
-                        <h1 style={{ margin: 0 }}>#{detail.id} — {detail.title}</h1>
-                        <div className="challenge-level" style={{ marginLeft: 'auto', background: 'rgba(0,0,0,0.3)', padding: '6px 12px', borderRadius: 999 }}>
-                            {Array(detail.level).fill(0).map((_, i) => <Star key={i} size={14} fill="currentColor" style={{ color: '#fbbf24', margin: '0 2px' }} />)}
-                        </div>
-                    </div>
-                </div>
-
-                {/* Question */}
-                <div className="card" style={{ marginBottom: 24 }}>
-                    <h3 style={{ fontWeight: 700, marginBottom: 12, fontSize: '1.05rem', color: 'var(--accent-light)' }}>
-                        <Target size={18} /> {t('question')}
-                    </h3>
-                    <p style={{ fontSize: '1rem', lineHeight: 1.7 }}>{detail.question}</p>
-
-                    {detail.expected_columns && (
-                        <div style={{ marginTop: 16, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-                            <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)', fontWeight: 600 }}>{t('expected_cols')}</span>
-                            {detail.expected_columns.map(c => (
-                                <span key={c} className="badge badge-info" style={{ fontFamily: 'var(--font-mono)' }}>{c}</span>
-                            ))}
-                            {detail.expected_row_count && (
-                                <span className="badge badge-warning">{t('expected_rows', { count: detail.expected_row_count })}</span>
-                            )}
-                        </div>
-                    )}
-
-                    {/* Hints */}
-                    {showHints > 0 && (
-                        <div style={{ marginTop: 20, padding: '16px', background: 'rgba(0,0,0,0.2)', borderRadius: 'var(--radius-sm)', border: '1px solid var(--glass-border)' }}>
-                            {detail.hints.slice(0, showHints).map((h, i) => (
-                                <div key={i} style={{ fontSize: '0.9rem', marginBottom: i < showHints - 1 ? 8 : 0, display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-                                    <span style={{ marginTop: 2 }}><Lightbulb size={16} style={{ color: '#fbbf24' }} /></span> <span>{h}</span>
-                                </div>
-                            ))}
-                        </div>
-                    )}
-                    {showHints < detail.hints.length && (
-                        <button className="btn btn-secondary btn-sm" style={{ marginTop: 16 }}
-                            onClick={() => setShowHints(h => h + 1)}>
-                            <Lightbulb size={16} /> {t('hint_reveal', { current: showHints, total: detail.hints.length })}
-                        </button>
-                    )}
-                </div>
-
-                {/* Editor */}
-                <div style={{ border: '1px solid var(--glass-border-strong)', borderRadius: 'var(--radius-md)', overflow: 'hidden', marginBottom: 24, boxShadow: 'var(--shadow-md)' }}>
-                    <div className="editor-toolbar" style={{ background: 'var(--glass-bg)', backdropFilter: 'blur(12px)', borderBottom: '1px solid var(--glass-border)' }}>
-                        <button className="btn btn-primary btn-sm" onClick={submit} disabled={loading}>
-                            {loading ? <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Loader2 size={16} className="animate-spin" /> {t('btn_submitting')}</span> : <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Play size={16} /> {t('btn_submit')}</span>}
-                        </button>
-                    </div>
-                    <Editor
-                        height="250px"
-                        defaultLanguage="sql"
-                        value={sql}
-                        onChange={v => setSql(v || '')}
-                        theme="vs-dark"
-                        options={{
-                            fontSize: 15,
-                            fontFamily: "'JetBrains Mono', monospace",
-                            minimap: { enabled: false },
-                            scrollBeyondLastLine: false,
-                            padding: { top: 16 },
-                            cursorSmoothCaretAnimation: "on"
-                        }}
-                    />
-                </div>
-
-                {error && (
-                    <div className="card" style={{ borderColor: 'var(--danger)', marginBottom: 24, background: 'rgba(239, 68, 68, 0.1)' }}>
-                        <p style={{ color: 'var(--danger)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}><XCircle size={16} /> {error}</p>
+                {detail.expected_columns && (
+                    <div style={{ marginTop: 16, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                        <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)', fontWeight: 600 }}>{t('expected_cols')}</span>
+                        {detail.expected_columns.map(c => (
+                            <span key={c} className="badge badge-info" style={{ fontFamily: 'var(--font-mono)' }}>{c}</span>
+                        ))}
+                        {detail.expected_row_count && (
+                            <span className="badge badge-warning">{t('expected_rows', { count: detail.expected_row_count })}</span>
+                        )}
                     </div>
                 )}
 
-                {/* Result */}
-                {result && (
-                    <>
-                        {/* Correct / Incorrect */}
-                        <div className="card" style={{
-                            borderColor: result.correct ? 'var(--success)' : 'var(--danger)',
-                            borderWidth: 2,
-                            marginBottom: 24,
-                            boxShadow: result.correct ? '0 0 20px rgba(16, 185, 129, 0.2)' : '0 0 20px rgba(239, 68, 68, 0.2)'
-                        }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 16 }}>
-                                <span style={{ display: 'flex' }}>{result.correct ? <CheckCircle2 size={32} /> : <XCircle size={32} />}</span>
-                                <span style={{ fontSize: '1.2rem', fontWeight: 800, color: result.correct ? 'var(--success)' : 'var(--danger)' }}>
-                                    {result.correct ? t('result_correct') : t('result_incorrect')}
-                                </span>
-                                <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem', fontWeight: 600 }}>
-                                    {t('result_rows_matched', { user: result.user_row_count, expected: result.expected_row_count })}
-                                </span>
+                {/* Hints */}
+                {showHints > 0 && (
+                    <div style={{ marginTop: 20, padding: '16px', background: 'rgba(0,0,0,0.2)', borderRadius: 'var(--radius-sm)', border: '1px solid var(--glass-border)' }}>
+                        {detail.hints.slice(0, showHints).map((h, i) => (
+                            <div key={i} style={{ fontSize: '0.9rem', marginBottom: i < showHints - 1 ? 8 : 0, display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                                <span style={{ marginTop: 2 }}><Lightbulb size={16} style={{ color: '#fbbf24' }} /></span> <span>{h}</span>
+                            </div>
+                        ))}
+                    </div>
+                )}
+                {showHints < detail.hints.length && (
+                    <button className="btn btn-secondary btn-sm" style={{ marginTop: 16 }}
+                        onClick={() => setShowHints(h => h + 1)}>
+                        <Lightbulb size={16} /> {t('hint_reveal', { current: showHints, total: detail.hints.length })}
+                    </button>
+                )}
+            </div>
+
+            {/* Editor */}
+            <div className="editor-box">
+                <div className="editor-toolbar">
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => submit()} disabled={loading}>
+                        {loading ? <Loader2 size={16} className="animate-spin" /> : <Play size={16} />}
+                        {loading ? t('btn_submitting') : t('btn_submit')}
+                    </button>
+                </div>
+                <SqlEditor height="250px" value={sql} onChange={setSql} onRun={submit} />
+            </div>
+
+            {error && (
+                <div className="card" role="alert" style={{ borderColor: 'var(--danger)', marginBottom: 24, background: 'rgba(239, 68, 68, 0.1)' }}>
+                    <p style={{ color: 'var(--danger)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}><XCircle size={16} /> {error}</p>
+                </div>
+            )}
+
+            {/* Result */}
+            {result && (
+                <>
+                    {/* Correct / Incorrect */}
+                    <div className="card" style={{
+                        borderColor: result.correct ? 'var(--success)' : 'var(--danger)',
+                        borderWidth: 2,
+                        marginBottom: 24,
+                        boxShadow: result.correct ? '0 0 20px rgba(16, 185, 129, 0.2)' : '0 0 20px rgba(239, 68, 68, 0.2)'
+                    }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 16 }}>
+                            <span style={{ display: 'flex' }}>{result.correct ? <CheckCircle2 size={32} /> : <XCircle size={32} />}</span>
+                            <span style={{ fontSize: '1.2rem', fontWeight: 800, color: result.correct ? 'var(--success)' : 'var(--danger)' }}>
+                                {result.correct ? t('result_correct') : t('result_incorrect')}
+                            </span>
+                            <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem', fontWeight: 600 }}>
+                                {t('result_rows_matched', { user: result.user_row_count, expected: result.expected_row_count })}
+                            </span>
+                        </div>
+                        {result.message && <p role="alert" style={{ marginBottom: 16, lineHeight: 1.6 }}>{result.message}</p>}
+
+                        {/* Score comparison */}
+                        <div className="score-comparison">
+                            <div className="score-box">
+                                <div className="score-box-title">{t('score_yours')}</div>
+                                <div className={`grade-badge grade-${result.user_grade}`} style={{ margin: '12px auto', width: 64, height: 64, fontSize: '2rem' }}>
+                                    {result.user_grade}
+                                </div>
+                                <div className="score-display" style={{ justifyContent: 'center' }}>
+                                    <span className="score-value" style={{ color: gradeColor(result.user_grade), fontSize: '2rem' }}>{result.user_score}</span>
+                                    <span className="score-max">/100</span>
+                                </div>
+                                <div style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginTop: 8, fontWeight: 500 }}>
+                                    {result.user_time_ms} ms
+                                </div>
                             </div>
 
-                            {/* Score comparison */}
-                            <div className="score-comparison">
-                                <div className="score-box">
-                                    <div className="score-box-title">{t('score_yours')}</div>
-                                    <div className={`grade-badge grade-${result.user_grade}`} style={{ margin: '12px auto', width: 64, height: 64, fontSize: '2rem' }}>
-                                        {result.user_grade}
-                                    </div>
-                                    <div className="score-display" style={{ justifyContent: 'center' }}>
-                                        <span className="score-value" style={{ color: gradeColor(result.user_grade), fontSize: '2rem' }}>{result.user_score}</span>
-                                        <span className="score-max">/100</span>
-                                    </div>
-                                    <div style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginTop: 8, fontWeight: 500 }}>
-                                        {result.user_time_ms} ms
-                                    </div>
+                            <div className="score-box">
+                                <div className="score-box-title">{t('score_optimal')}</div>
+                                <div className={`grade-badge grade-${result.optimal_grade}`} style={{ margin: '12px auto', width: 64, height: 64, fontSize: '2rem' }}>
+                                    {result.optimal_grade}
                                 </div>
-
-                                <div className="score-box">
-                                    <div className="score-box-title">{t('score_optimal')}</div>
-                                    <div className={`grade-badge grade-${result.optimal_grade}`} style={{ margin: '12px auto', width: 64, height: 64, fontSize: '2rem' }}>
-                                        {result.optimal_grade}
-                                    </div>
-                                    <div className="score-display" style={{ justifyContent: 'center' }}>
-                                        <span className="score-value" style={{ color: gradeColor(result.optimal_grade), fontSize: '2rem' }}>{result.optimal_score}</span>
-                                        <span className="score-max">/100</span>
-                                    </div>
-                                    <div style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginTop: 8, fontWeight: 500 }}>
-                                        {result.optimal_time_ms} ms
-                                    </div>
+                                <div className="score-display" style={{ justifyContent: 'center' }}>
+                                    <span className="score-value" style={{ color: gradeColor(result.optimal_grade), fontSize: '2rem' }}>{result.optimal_score}</span>
+                                    <span className="score-max">/100</span>
+                                </div>
+                                <div style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginTop: 8, fontWeight: 500 }}>
+                                    {result.optimal_time_ms} ms
                                 </div>
                             </div>
-
-                            {/* Feedback */}
-                            <div style={{ marginTop: 24 }}>
-                                <h4 style={{ fontSize: '0.95rem', color: 'var(--text-secondary)', marginBottom: 12, textTransform: 'uppercase', letterSpacing: '1px' }}>
-                                    {t('feedback_title')}
-                                </h4>
-                                <ul className="feedback-list" style={{ listStyle: 'none', padding: 0 }}>
-                                    {result.user_feedback.map((f, i) => (
-                                        <li key={i} className="feedback-item">{f}</li>
-                                    ))}
-                                </ul>
-                            </div>
-
-                            {/* Explanation */}
-                            {result.explanation && (
-                                <div style={{ marginTop: 24, paddingTop: 24, borderTop: '1px solid var(--glass-border)' }}>
-                                    <button className="btn btn-secondary btn-sm" onClick={() => setShowSolution(!showSolution)}>
-                                        {showSolution ? <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><LockOpen size={16} /> {t('btn_hide_solution')}</span> : <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Lightbulb size={16} /> {t('btn_show_solution')}</span>}
-                                    </button>
-                                    {showSolution && (
-                                        <div style={{ marginTop: 16, padding: '20px', background: 'rgba(0,0,0,0.3)', borderRadius: 'var(--radius-md)', fontSize: '0.95rem', border: '1px solid var(--glass-border-strong)' }}>
-                                            <div style={{ margin: 0, lineHeight: 1.7, display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-                                                <Lightbulb size={18} style={{ color: '#fbbf24', flexShrink: 0, marginTop: 2 }} />
-                                                <strong>{result.explanation}</strong>
-                                            </div>
-                                        </div>
-                                    )}
-                                </div>
-                            )}
                         </div>
 
-                        {/* Visualization chart for viz challenges */}
-                        {result.correct && result.viz_type && result.user_rows && result.user_rows.length > 0 && (
-                            <div className="chart-container" style={{ marginBottom: 24 }}>
-                                <h3 style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 20 }}>
-                                    <BarChart3 size={20} /> {t('viz_title')}
-                                </h3>
-                                <ResultChart
-                                    vizType={result.viz_type}
-                                    vizConfig={result.viz_config}
-                                    rows={result.user_rows}
-                                />
+                        {/* Feedback */}
+                        <div style={{ marginTop: 24 }}>
+                            <h4 style={{ fontSize: '0.95rem', color: 'var(--text-secondary)', marginBottom: 12, textTransform: 'uppercase', letterSpacing: '1px' }}>
+                                {t('feedback_title')}
+                            </h4>
+                            <ul className="feedback-list" style={{ listStyle: 'none', padding: 0 }}>
+                                {result.user_feedback.map((f, i) => (
+                                    <li key={i} className="feedback-item">{f}</li>
+                                ))}
+                            </ul>
+                        </div>
+                    </div>
+
+                    {/* Visualization chart for viz challenges */}
+                    {result.correct && result.viz_type && result.user_rows && result.user_rows.length > 0 && (
+                        <div className="chart-container" style={{ marginBottom: 24 }}>
+                            <h3 style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 20 }}>
+                                <BarChart3 size={20} /> {t('viz_title')}
+                            </h3>
+                            <ResultChart
+                                vizType={result.viz_type}
+                                vizConfig={result.viz_config}
+                                rows={result.user_rows}
+                            />
+                        </div>
+                    )}
+                </>
+            )}
+
+            <Solution id={detail.id} locale={locale} />
+        </>
+    );
+}
+
+export default function Defis() {
+    const t = useTranslations('Defis');
+    const locale = useLocale();
+    // The open challenge is in the address: the back button returns to the list.
+    const [params, update] = useQueryState();
+    const { done: solved, save, erase } = useProgress('defis');
+    const challenges = useApi(`/api/sql/challenges?lang=${locale}`);
+    const list = challenges.data || [];
+    const active = params.get('defi');
+    const known = !challenges.data || list.some(c => String(c.id) === active);
+    const detail = useApi(active && known && /^\d+$/.test(active) ? `/api/sql/challenges/${active}?lang=${locale}` : null);
+
+    if (active) {
+        return (
+            <>
+                <div className="page-header">
+                    <div className="challenge-header">
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => update({ defi: '' })}>
+                            ← {t('btn_back')}
+                        </button>
+                        <h1>{detail.data ? `#${detail.data.id} — ${detail.data.title}` : t('title')}</h1>
+                        {detail.data && (
+                            <div className="challenge-level" role="img" aria-label={t('level', { level: detail.data.level })}>
+                                {Array(detail.data.level).fill(0).map((_, i) => <Star key={i} size={14} fill="currentColor" style={{ color: '#fbbf24', margin: '0 2px' }} />)}
                             </div>
                         )}
-                    </>
+                    </div>
+                </div>
+                {detail.loading && <Loading />}
+                {detail.error && <div className="card"><LoadError error={detail.error} onRetry={detail.retry} /></div>}
+                {!detail.loading && !detail.error && !detail.data && <p className="empty-note" role="alert">{t('unknown')}</p>}
+                {detail.data && (
+                    <Challenge
+                        key={`${detail.data.id} ${locale}`}
+                        detail={detail.data}
+                        locale={locale}
+                        onSolved={score => save(detail.data.id, Math.max(solved[detail.data.id] || 0, score))}
+                    />
                 )}
             </>
         );
     }
 
-    // Challenge list view
+    const total = list.length || 20;
+    const solvedCount = Math.min(total, Object.keys(solved).length);
+
     return (
         <>
             <div className="page-header">
@@ -377,49 +367,46 @@ export default function Defis() {
                 <p>{t('subtitle')}</p>
             </div>
 
-            {/* Progress */}
-            <div className="card" style={{ marginBottom: 40, display: 'flex', alignItems: 'center', gap: 24, padding: '24px 32px' }}>
-                <span style={{ fontSize: '1rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                    {t('progress', { count: solvedCount })}
-                </span>
-                <div className="progress-bar" style={{ flex: 1 }}>
-                    <div className="progress-fill" style={{ width: `${(solvedCount / 20) * 100}%` }} />
-                </div>
-            </div>
+            <ProgressCard
+                count={solvedCount}
+                total={total}
+                text={t('progress', { count: solvedCount, total })}
+                note={t('kept')}
+                eraseLabel={t('erase')}
+                eraseConfirm={t('erase_confirm')}
+                onErase={erase}
+            />
+
+            {challenges.loading && <Loading label={t('loading')} />}
+            {challenges.error && <div className="card"><LoadError error={challenges.error} onRetry={challenges.retry} /></div>}
 
             {/* Level sections */}
-            {[
-                { level: 1, label: t('level_1_title'), desc: t('level_1_desc') },
-                { level: 2, label: t('level_2_title'), desc: t('level_2_desc') },
-                { level: 3, label: t('level_3_title'), desc: t('level_3_desc') },
-            ].map(section => (
-                <div key={section.level} style={{ marginBottom: 48 }}>
-                    <h2 style={{ fontSize: '1.4rem', fontWeight: 800, marginBottom: 8, color: 'var(--text-primary)' }}>{section.label}</h2>
-                    <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginBottom: 24 }}>{section.desc}</p>
+            {challenges.data && [1, 2, 3].map(level => (
+                <section key={level} style={{ marginBottom: 48 }}>
+                    <h2 className="level-title">{t(`level_${level}_title`).trim()}</h2>
+                    <p className="level-desc">{t(`level_${level}_desc`)}</p>
                     <div className="challenge-grid">
-                        {challenges.filter(c => c.level === section.level).map(c => (
-                            <div key={c.id} className="challenge-card" onClick={() => openChallenge(c.id)}>
-                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-                                    <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 700, background: 'rgba(0,0,0,0.3)', padding: '4px 8px', borderRadius: 4 }}>
-                                        #{c.id}
-                                    </span>
-                                    {solved[c.id] && (
-                                        <span className="badge badge-success" style={{ boxShadow: '0 0 10px rgba(16, 185, 129, 0.3)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                            <CheckCircle2 size={12} /> {solved[c.id]}/100
+                        {list.filter(c => c.level === level).map(c => (
+                            <button key={c.id} type="button" className="challenge-card" onClick={() => update({ defi: c.id })}>
+                                <span className="challenge-card-top">
+                                    <span className="challenge-id">#{c.id}</span>
+                                    {solved[c.id] != null && (
+                                        <span className="badge badge-success">
+                                            <CheckCircle2 size={12} aria-hidden="true" /> {t('solved')}, {solved[c.id]}/100
                                         </span>
                                     )}
-                                </div>
-                                <div className="challenge-title">{c.title}</div>
-                                <p className="challenge-question">{c.question.substring(0, 100)}...</p>
+                                </span>
+                                <span className="challenge-title">{c.title}</span>
+                                <span className="challenge-question">{c.question.length > 100 ? `${c.question.substring(0, 100)}…` : c.question}</span>
                                 {c.has_viz && (
-                                    <span className="badge badge-info" style={{ marginTop: 8, display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: '0.7rem' }}>
-                                        <BarChart3 size={10} /> {t('viz_badge')}
+                                    <span className="badge badge-info" style={{ marginTop: 8, fontSize: '0.7rem' }}>
+                                        <BarChart3 size={10} aria-hidden="true" /> {t('viz_badge')}
                                     </span>
                                 )}
-                            </div>
+                            </button>
                         ))}
                     </div>
-                </div>
+                </section>
             ))}
         </>
     );

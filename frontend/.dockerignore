@@ -7,3 +7,8 @@ node_modules
 .DS_Store
 .env.local
 .env*.local
+
+# Browser tests
+e2e
+playwright.config.mjs
+test-results

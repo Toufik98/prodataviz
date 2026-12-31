@@ -46,8 +46,9 @@ erDiagram
         float emplois_stables
         float emplois_temps_plein
         float emplois_hors_region
-        float femmes
+        float pct_femmes
         int nombre_reponses
+        boolean est_total
     }
     
     DonneesNationales {
@@ -56,6 +57,7 @@ erDiagram
         int id_enquete FK
         float taux_insertion
         int salaire_net_median
+        boolean est_total
     }
 
     Academie ||--o{ Etablissement : "contains"
@@ -89,31 +91,24 @@ To comply with academic standards and relational database best practices, we spl
 ### 4. Fact Tables (Statistics)
 - **`Statistique`**: The central fact table. It contains **no heavy text strings** beyond its foreign keys (id_etablissement, code_discipline, id_enquete) and pure numeric indicators (salaries, rates, counts).
 - **`DonneesNationales`** (National Data): A separate table for national-level aggregation, since it doesn't depend on any specific institution but follows the same time and subject dimensions.
+- **`est_total`**, on both: 1 when the row is the sum of other rows of the same survey. Filter on `est_total = 0` before any `SUM` or `AVG`. It depends on the survey and the discipline, not on the whole key: a deliberate exception to 3NF, checked at loading. The regional columns (`taux_chomage_regional`, `salaire_median_regional`, `salaire_regional_q1`, `salaire_regional_q3`) are another one: the source repeats them on every row. See [api-chiffres.md](api-chiffres.md) (in French).
 
 ---
 
-## ⚡ Indexing Strategy for Real-Time Dashboards
+## Indexes
 
-ProDataViz dashboards display aggregated metrics on multi-year university performance. Complex queries with multiple `JOIN`s are executed across approximately **20,000 rows**.
+Read from the database (`backend/app/models.py`, `backend/scripts/seed.py`). `statistique` holds 19,242 rows and `donnees_nationales` 361.
 
-To guarantee response times under `50ms` and ensure the SQL Lab grading algorithm responds favorably (grade "A" with `USES INDEX`):
+| Index | Columns | Used for |
+|---|---|---|
+| `idx_stat_enquete_disc` | `id_enquete, code_discipline` | One discipline in one survey: rankings, evolution |
+| `idx_stat_etab_enquete` | `id_etablissement, id_enquete` | One university in one survey: comparison |
+| `idx_stat_etab`, `idx_stat_disc`, `idx_stat_enquete` | one foreign key each | Filters and joins |
+| `idx_stat_salaire`, `idx_stat_insertion` | the indicator | Sorting without a temporary B-tree |
+| `idx_nat_enquete`, `idx_nat_disc` | one foreign key each | National values |
+| `idx_etab_academie`, `idx_disc_domaine` | the foreign key | Joins |
 
-1. **Composite Index on the Fact Table**:
-   ```sql
-   CREATE INDEX ix_statistique_recherche 
-   ON statistique(id_etablissement, code_discipline, id_enquete);
-   ```
-   **Why?** Guarantees ultra-optimized lookups when Explorer users filter simultaneously by University, Year, and Discipline.
-
-2. **Sorting Indexes**:
-   ```sql
-   CREATE INDEX ix_stat_salaire ON statistique (salaire_net_median DESC);
-   CREATE INDEX ix_stat_insertion ON statistique (taux_insertion DESC);
-   ```
-   **Why?** Used to compute the "Rankings" section (Top 10 or Radar) without executing a costly in-memory sort (`TEMP B-TREE`). SQLite reads the index naturally in descending order.
-
-3. **Indexed Foreign Keys**:
-   Every FK in the `Statistique` table is natively indexed by SQLAlchemy to optimize joins in the "SQL Lab" page.
+SQLite does not index a foreign key by itself: each one is declared.
 
 ---
 
@@ -150,7 +145,7 @@ erDiagram
     
     Discipline {
         string code PK
-        string nom&
+        string nom
         string code_domaine FK
     }
     
@@ -171,8 +166,9 @@ erDiagram
         float emplois_stables
         float emplois_temps_plein
         float emplois_hors_region
-        float femmes
+        float pct_femmes
         int nombre_reponses
+        boolean est_total
     }
     
     DonneesNationales {
@@ -181,6 +177,7 @@ erDiagram
         int id_enquete FK
         float taux_insertion
         int salaire_net_median
+        boolean est_total
     }
 
     Academie ||--o{ Etablissement : "contient"
@@ -214,31 +211,24 @@ Afin de respecter les règles académiques et pratiques des SGBD relationnels, n
 ### 4. Tables de Faits (Statistiques)
 - **`Statistique`** : La table centrale (Fact Table). Elle ne contient **aucune chaîne de caractères lourde** hormis ses clés étrangères (id_etablissement, code_discipline, id_enquete) et de purs indicateurs numériques (salaires, taux, effectifs). 
 - **`DonneesNationales`** : Table séparée pour l'agrégation nationale, car elle ne dépend d'aucun établissement spécifique mais obéit aux mêmes dimensions de temps et de matière.
+- **`est_total`**, dans les deux : 1 quand la ligne est la somme d'autres lignes de la même enquête. Filtrer sur `est_total = 0` avant tout `SUM` ou `AVG`. Elle dépend de l'enquête et de la discipline, pas de toute la clé : exception voulue à la 3NF, vérifiée au chargement. Les colonnes régionales (`taux_chomage_regional`, `salaire_median_regional`, `salaire_regional_q1`, `salaire_regional_q3`) en sont une autre : la source les répète sur chaque ligne. Voir [api-chiffres.md](api-chiffres.md).
 
 ---
 
-## ⚡ Stratégie d'Indexation pour Dashboard Temps Réel
+## Index
 
-Les tableaux de bord de ProDataViz affichent des métriques agrégées sur l'évolution triennale des universités. Des requêtes complexes avec de multiples `JOIN` sont exécutées sur environ **20 000 lignes**.
+Lus dans la base (`backend/app/models.py`, `backend/scripts/seed.py`). `statistique` contient 19 242 lignes et `donnees_nationales` 361.
 
-Pour garantir des temps de réponse inférieurs à `50ms` et s'assurer que l'algo du SQL Lab réponde favorablement (grade "A" avec `USES INDEX`) :
+| Index | Colonnes | Sert à |
+|---|---|---|
+| `idx_stat_enquete_disc` | `id_enquete, code_discipline` | Une discipline dans une enquête : classements, évolution |
+| `idx_stat_etab_enquete` | `id_etablissement, id_enquete` | Une université dans une enquête : comparaison |
+| `idx_stat_etab`, `idx_stat_disc`, `idx_stat_enquete` | une clé étrangère chacun | Filtres et jointures |
+| `idx_stat_salaire`, `idx_stat_insertion` | l'indicateur | Trier sans B-tree temporaire |
+| `idx_nat_enquete`, `idx_nat_disc` | une clé étrangère chacun | Valeurs nationales |
+| `idx_etab_academie`, `idx_disc_domaine` | la clé étrangère | Jointures |
 
-1. **Index Composite sur la Table de Faits** :
-   ```sql
-   CREATE INDEX ix_statistique_recherche 
-   ON statistique(id_etablissement, code_discipline, id_enquete);
-   ```
-   **Pourquoi ?** Garantit une recherche ultra-optimisée lorsque l'utilisateur de l'Explorer filtre à la fois par Université, Année et Discipline.
-
-2. **Index Triés (Sorting Indexes)** :
-   ```sql
-   CREATE INDEX ix_stat_salaire ON statistique (salaire_net_median DESC);
-   CREATE INDEX ix_stat_insertion ON statistique (taux_insertion DESC);
-   ```
-   **Pourquoi ?** Utilisé pour calculer la section "Classements" (Top 10 ou Radar) sans devoir exécuter un coûteux tri en mémoire (`TEMP B-TREE`). SQLite lit l'index naturellement de manière descending.
-
-3. **Clés Étrangères Indexées** :
-   Chaque FK de la table `Statistique` est nativement indexée par SQLAlchemy pour optimiser les jointures de la page "SQL Lab".
+SQLite n'indexe pas de lui-même une clé étrangère : chacune est déclarée.
 
 ---
 

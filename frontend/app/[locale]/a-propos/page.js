@@ -1,10 +1,52 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { Info, BarChart3, Wrench, Zap, Palette, Package, Database, FolderOpen, Users } from 'lucide-react';
+import { Info, BarChart3, BookOpen, Wrench, Zap, Palette, Database, FolderOpen, Users } from 'lucide-react';
+import { LoadError, Loading } from '@/components/Status';
+import { API_BASE } from '@/lib/api';
+import { YEARS } from '@/lib/survey.mjs';
+import { useApi } from '@/lib/useApi';
+import { useFormats } from '@/lib/useFormats';
+
+const SOURCE = 'https://data.enseignementsup-recherche.gouv.fr/explore/dataset/fr-esr-insertion_professionnelle-master/';
+
+function Volumes() {
+    const t = useTranslations('About');
+    const { number } = useFormats();
+    const schema = useApi('/api/sql/schema');
+    const domains = useApi('/api/domaines');
+    const failed = [schema, domains].filter(r => r.error);
+
+    if (failed.length) return <LoadError error={failed[0].error} onRetry={() => failed.forEach(r => r.retry())} />;
+    if (!schema.data || !domains.data) return <Loading />;
+
+    const university = schema.data.statistique.row_count;
+    const national = schema.data.donnees_nationales.row_count;
+    const facts = [
+        [t('kpi_period'), `${YEARS.at(-1)} – ${YEARS[0]}`],
+        [t('kpi_records'), number(university + national), t('kpi_records_desc', { university: number(university), national: number(national) })],
+        [t('kpi_universities'), number(schema.data.etablissement.row_count)],
+        [t('kpi_disciplines'), number(domains.data.reduce((sum, d) => sum + d.nb_details, 0)), t('kpi_disciplines_desc')],
+    ];
+    return (
+        <dl className="facts">
+            {facts.map(([label, value, note]) => (
+                <div key={label}>
+                    <dt>{label}</dt>
+                    <dd>{value}{note && <small>{note}</small>}</dd>
+                </div>
+            ))}
+        </dl>
+    );
+}
 
 export default function APropos() {
     const t = useTranslations('About');
+    const stack = [
+        [Zap, t('stack_api'), 'FastAPI, SQLAlchemy'],
+        [Palette, t('stack_site'), 'Next.js 16, Chart.js, Monaco Editor'],
+        [Database, t('stack_data'), t('stack_data_value')],
+    ];
 
     return (
         <>
@@ -15,63 +57,36 @@ export default function APropos() {
 
             <div className="grid-2">
                 <div className="card">
-                    <h3 style={{ fontSize: '1.2rem', fontWeight: 800, marginBottom: 16, color: 'var(--accent-light)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <BarChart3 size={24} /> {t('card_project')}
-                    </h3>
-                    <p style={{ color: 'var(--text-secondary)', lineHeight: 1.8, fontSize: '0.95rem' }}>
-                        {t('desc_project')}
-                    </p>
-                    <div style={{ marginTop: 24, padding: '20px', background: 'rgba(0,0,0,0.2)', borderRadius: 'var(--radius-md)', border: '1px solid var(--glass-border)' }}>
-                        <h4 style={{ fontSize: '0.95rem', fontWeight: 700, marginBottom: 12, textTransform: 'uppercase', letterSpacing: '1px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            <Wrench size={18} /> {t('tech_stack')}
-                        </h4>
-                        <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 10 }}>
-                            <li style={{ fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '8px' }}><Zap size={16} /> <strong>Backend</strong> : FastAPI + SQLAlchemy + SQLite</li>
-                            <li style={{ fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '8px' }}><Palette size={16} /> <strong>Frontend</strong> : Next.js 14 + Chart.js + Monaco Editor</li>
-                            <li style={{ fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '8px' }}><Package size={16} /> <strong>Tools</strong> : uv, npm, next-intl</li>
-                            <li style={{ fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '8px' }}><Database size={16} /> <strong>Database</strong> : SQLite (7 tables normalized, 3NF)</li>
+                    <h2 className="about-title"><BarChart3 size={24} aria-hidden="true" /> {t('card_project')}</h2>
+                    <p className="about-text">{t('desc_project')}</p>
+                    <div className="about-box">
+                        <h3><Wrench size={18} aria-hidden="true" /> {t('tech_stack')}</h3>
+                        <ul>
+                            {stack.map(([Icon, label, value]) => (
+                                <li key={label}><Icon size={16} aria-hidden="true" /> <span><strong>{label}</strong> : {value}</span></li>
+                            ))}
+                            <li><BookOpen size={16} aria-hidden="true" /> <a href={`${API_BASE}/api/docs`}>{t('api_docs')}</a></li>
                         </ul>
                     </div>
                 </div>
 
                 <div className="card">
-                    <h3 style={{ fontSize: '1.2rem', fontWeight: 800, marginBottom: 16, color: 'var(--accent-light)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <FolderOpen size={24} /> {t('card_source')}
-                    </h3>
-                    <p style={{ color: 'var(--text-secondary)', lineHeight: 1.8, fontSize: '0.95rem' }}>
-                        {t('desc_source')}
-                    </p>
-                    <div style={{ marginTop: 24 }}>
-                        <div className="kpi-grid" style={{ marginBottom: 0, gap: 16, gridTemplateColumns: 'repeat(2, 1fr)' }}>
-                            <div style={{ padding: '16px', background: 'rgba(0,0,0,0.2)', borderRadius: 'var(--radius-md)', border: '1px solid var(--glass-border)' }}>
-                                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>{t('kpi_period')}</div>
-                                <div style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--text-primary)' }}>2010 — 2020</div>
-                            </div>
-                            <div style={{ padding: '16px', background: 'rgba(0,0,0,0.2)', borderRadius: 'var(--radius-md)', border: '1px solid var(--glass-border)' }}>
-                                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>{t('kpi_records')}</div>
-                                <div style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--text-primary)' }}>19,603</div>
-                            </div>
-                            <div style={{ padding: '16px', background: 'rgba(0,0,0,0.2)', borderRadius: 'var(--radius-md)', border: '1px solid var(--glass-border)' }}>
-                                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>{t('kpi_universities')}</div>
-                                <div style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--text-primary)' }}>100</div>
-                            </div>
-                            <div style={{ padding: '16px', background: 'rgba(0,0,0,0.2)', borderRadius: 'var(--radius-md)', border: '1px solid var(--glass-border)' }}>
-                                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>{t('kpi_disciplines')}</div>
-                                <div style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--text-primary)' }}>20</div>
-                            </div>
-                        </div>
-                    </div>
+                    <h2 className="about-title"><FolderOpen size={24} aria-hidden="true" /> {t('card_source')}</h2>
+                    <p className="about-text">{t('desc_source')} <a href={SOURCE}>data.enseignementsup-recherche.gouv.fr</a></p>
+                    <Volumes />
                 </div>
             </div>
 
-            <div className="card" style={{ marginTop: 24, textAlign: 'center', padding: '40px 24px' }}>
-                <h3 style={{ fontSize: '1.2rem', fontWeight: 800, marginBottom: 16, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}><Users size={24} /> {t('card_authors')}</h3>
-                <p style={{ color: 'var(--text-primary)', fontSize: '1.1rem' }}>
-                    <strong>{t('desc_authors')}</strong>
-                </p>
-                <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginTop: 8, fontWeight: 500 }}>
-                    {t('desc_context')}
-                </p>
+            <div className="card" style={{ marginTop: 24 }}>
+                <h2 className="about-title"><Users size={24} aria-hidden="true" /> {t('card_history')}</h2>
+                <div className="grid-2">
+                    {['2021', '2026'].map(year => (
+                        <div key={year}>
+                            <h3 className="history-title">{t(`history_${year}_title`)}</h3>
+                            <p className="about-text">{t(`history_${year}`)}</p>
+                        </div>
+                    ))}
+                </div>
             </div>
         </>
     );

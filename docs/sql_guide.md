@@ -1,8 +1,8 @@
 # ProDataViz — SQL Learning Guide & Challenges
 
-> 🇫🇷 [Version française ci-dessous](#-prodataviz--guide-des-requêtes-pédagogiques-sql-lab)
+> 🇫🇷 [Version française ci-dessous](#-prodataviz--guide-des-requêtes-pédagogiques-atelier-sql)
 
-This file contains the 15 core SQL challenges available in the **Gamified Challenges** module of the application. These queries were carefully selected to cover the full spectrum of SQL data analysis skills, from basic exploration to advanced window functions.
+This file contains 15 exercises. They are not the 20 challenges of the site, whose solutions are shown on their own page. Averages and sums leave the totals aside (`est_total = 0`). These queries were carefully selected to cover the full spectrum of SQL data analysis skills, from basic exploration to advanced window functions.
 
 The goal of this module is to let students use the built-in `SQL Lab` to practice in real time. The heuristic grader validates:
 1. **Returned columns**
@@ -45,15 +45,15 @@ ORDER BY e.nom ASC;
 </details>
 
 ### Challenge 3: Women in Engineering
-**Question**: Display the rows with the highest proportion of female graduates (`femmes`) in the "Engineering" discipline (`disc18`).
+**Question**: Display the rows with the highest proportion of female graduates (`pct_femmes`) in the "Engineering" discipline (`disc15`).
 <details>
 <summary><b>Optimal Solution</b></summary>
 
 ```sql
-SELECT id, code_discipline, femmes
+SELECT id, code_discipline, pct_femmes
 FROM statistique
-WHERE code_discipline = 'disc18' AND femmes IS NOT NULL
-ORDER BY femmes DESC
+WHERE code_discipline = 'disc15' AND pct_femmes IS NOT NULL
+ORDER BY pct_femmes DESC
 LIMIT 5;
 ```
 </details>
@@ -69,7 +69,7 @@ FROM statistique s
 JOIN etablissement e ON s.id_etablissement = e.id
 JOIN academie a ON e.id_academie = a.id
 JOIN enquete eq ON s.id_enquete = eq.id
-WHERE a.nom = 'Paris' AND eq.annee = 2020;
+WHERE a.nom = 'Paris' AND eq.annee = 2020 AND s.est_total = 0;
 ```
 </details>
 
@@ -104,6 +104,7 @@ SELECT a.nom, AVG(s.taux_insertion) as moyenne_insertion
 FROM statistique s
 JOIN etablissement e ON s.id_etablissement = e.id
 JOIN academie a ON e.id_academie = a.id
+WHERE s.est_total = 0
 GROUP BY a.nom
 HAVING AVG(s.taux_insertion) > 90
 ORDER BY moyenne_insertion DESC;
@@ -119,7 +120,7 @@ ORDER BY moyenne_insertion DESC;
 SELECT d.nom, AVG(s.salaire_net_median) as salaire_moyen
 FROM statistique s
 JOIN discipline d ON s.code_discipline = d.code
-WHERE s.salaire_net_median IS NOT NULL
+WHERE s.salaire_net_median IS NOT NULL AND s.est_total = 0
 GROUP BY d.nom
 ORDER BY salaire_moyen DESC
 LIMIT 1;
@@ -135,7 +136,7 @@ LIMIT 1;
 SELECT eq.situation, AVG(s.emplois_cadre) as moy_cadre
 FROM statistique s
 JOIN enquete eq ON s.id_enquete = eq.id
-WHERE eq.annee = 2018 AND s.emplois_cadre IS NOT NULL
+WHERE eq.annee = 2018 AND s.emplois_cadre IS NOT NULL AND s.est_total = 0
 GROUP BY eq.situation;
 ```
 </details>
@@ -150,7 +151,7 @@ SELECT dom.nom, COUNT(DISTINCT s.code_discipline) as nb_disciplines
 FROM statistique s
 JOIN discipline d ON s.code_discipline = d.code
 JOIN domaine dom ON d.code_domaine = dom.code
-WHERE s.taux_insertion IS NOT NULL
+WHERE s.taux_insertion IS NOT NULL AND s.est_total = 0
 GROUP BY dom.nom;
 ```
 </details>
@@ -165,7 +166,7 @@ SELECT e.nom, s.salaire_net_median - dn.salaire_net_median as bonus_salarial
 FROM statistique s
 JOIN etablissement e ON s.id_etablissement = e.id
 JOIN enquete eq ON s.id_enquete = eq.id
-JOIN donneesnationales dn ON s.code_discipline = dn.code_discipline AND s.id_enquete = dn.id_enquete
+JOIN donnees_nationales dn ON s.code_discipline = dn.code_discipline AND s.id_enquete = dn.id_enquete
 WHERE s.code_discipline = 'disc16' AND eq.annee = 2020 AND eq.situation = '30 mois après le diplôme'
   AND s.salaire_net_median > dn.salaire_net_median
 ORDER BY bonus_salarial DESC
@@ -202,7 +203,7 @@ WHERE rang = 1;
 </details>
 
 ### Challenge 12: Meteoric Rise
-**Question**: Calculate the salary evolution (difference) for "Toulouse 1" University in Law (disc09) between year N-1 and year N, using the `LAG()` window function. (Target: year 2018).
+**Question**: Calculate the salary evolution (difference) for "Toulouse 1" University in Law (disc02) between year N-1 and year N, using the `LAG()` window function. (Target: year 2018).
 <details>
 <summary><b>Optimal Solution</b></summary>
 
@@ -213,7 +214,7 @@ WITH SalairesAnnuels AS (
     FROM statistique s
     JOIN enquete eq ON s.id_enquete = eq.id
     JOIN etablissement e ON s.id_etablissement = e.id
-    WHERE e.nom LIKE '%Toulouse 1%' AND s.code_discipline = 'disc09' AND eq.situation = '30 mois après le diplôme'
+    WHERE e.nom LIKE '%Toulouse 1%' AND s.code_discipline = 'disc02' AND eq.situation = '30 mois après le diplôme'
 )
 SELECT annee, salaire_net_median, salaire_passe, (salaire_net_median - salaire_passe) as evolution
 FROM SalairesAnnuels
@@ -231,6 +232,7 @@ WITH Totaux AS (
     SELECT d.nom, SUM(s.nombre_reponses) as total_rep
     FROM statistique s
     JOIN discipline d ON s.code_discipline = d.code
+    WHERE s.est_total = 0
     GROUP BY d.nom
 ),
 GrandTotal AS (
@@ -255,9 +257,9 @@ SELECT a.nom, AVG(s.salaire_net_median) as moyenne_academie
 FROM statistique s
 JOIN etablissement e ON s.id_etablissement = e.id
 JOIN academie a ON e.id_academie = a.id
-WHERE s.salaire_net_median IS NOT NULL
+WHERE s.salaire_net_median IS NOT NULL AND s.est_total = 0
 GROUP BY a.nom
-HAVING AVG(s.salaire_net_median) > (SELECT AVG(salaire_net_median) FROM statistique WHERE salaire_net_median IS NOT NULL)
+HAVING AVG(s.salaire_net_median) > (SELECT AVG(salaire_net_median) FROM statistique WHERE salaire_net_median IS NOT NULL AND est_total = 0)
 ORDER BY moyenne_academie DESC;
 ```
 </details>
@@ -270,14 +272,14 @@ ORDER BY moyenne_academie DESC;
 ```sql
 SELECT 
     CASE 
-        WHEN femmes < 33 THEN '1-Bas (<33%)'
-        WHEN femmes BETWEEN 33 AND 66 THEN '2-Moyen (33-66%)'
+        WHEN pct_femmes < 33 THEN '1-Bas (<33%)'
+        WHEN pct_femmes BETWEEN 33 AND 66 THEN '2-Moyen (33-66%)'
         ELSE '3-Haut (>66%)'
     END as categorie_femmes,
     AVG(emplois_cadre) as moyenne_emplois_cadres,
     COUNT(*) as echantillons
 FROM statistique
-WHERE femmes IS NOT NULL AND emplois_cadre IS NOT NULL
+WHERE pct_femmes IS NOT NULL AND emplois_cadre IS NOT NULL AND est_total = 0
 GROUP BY categorie_femmes
 ORDER BY categorie_femmes;
 ```
@@ -286,11 +288,11 @@ ORDER BY categorie_femmes;
 ---
 ---
 
-# 🇫🇷 ProDataViz — Guide des requêtes pédagogiques (SQL Lab)
+# 🇫🇷 ProDataViz — Guide des requêtes pédagogiques (Atelier SQL)
 
-Ce fichier regroupe les 15 défis SQL disponibles dans le module **Défis Gamifiés** de l'application. Ces requêtes ont été soigneusement sélectionnées pour couvrir l'éventail complet des compétences requises en analyse de données SQL, de l'exploration de base au partitionnement avancé.
+Ce fichier regroupe 15 exercices. Ce ne sont pas les 20 défis du site, dont les solutions s'affichent sur leur page. Les moyennes et les sommes écartent les totaux (`est_total = 0`). Ces requêtes ont été soigneusement sélectionnées pour couvrir l'éventail complet des compétences requises en analyse de données SQL, de l'exploration de base au partitionnement avancé.
 
-L'objectif de ce module est de permettre aux étudiants d'utiliser le `SQL Lab` intégré pour s'entrainer en direct. Le correcteur heuristique valide :
+L'objectif de ce module est de permettre aux étudiants d'utiliser l'`Atelier SQL` intégré pour s'entrainer en direct. Le correcteur heuristique valide :
 1. Les **colonnes retournées**
 2. Le **nombre de lignes exact** (lignes générées dynamiquement lors du correctif caché)
 3. La **complexité algorithmique** (index traversés, plan d'exécution `EXPLAIN QUERY PLAN`).
@@ -331,15 +333,15 @@ ORDER BY e.nom ASC;
 </details>
 
 ### Défi 3 : Femmes ingénieures
-**Question** : Afficher les lignes avec la plus forte proportion de diplômées femmes (`femmes`) dans la discipline "Ingénierie" (`disc18`).
+**Question** : Afficher les lignes avec la plus forte proportion de diplômées femmes (`pct_femmes`) dans la discipline "Ingénierie" (`disc15`).
 <details>
 <summary><b>Solution Optimale</b></summary>
 
 ```sql
-SELECT id, code_discipline, femmes
+SELECT id, code_discipline, pct_femmes
 FROM statistique
-WHERE code_discipline = 'disc18' AND femmes IS NOT NULL
-ORDER BY femmes DESC
+WHERE code_discipline = 'disc15' AND pct_femmes IS NOT NULL
+ORDER BY pct_femmes DESC
 LIMIT 5;
 ```
 </details>
@@ -355,7 +357,7 @@ FROM statistique s
 JOIN etablissement e ON s.id_etablissement = e.id
 JOIN academie a ON e.id_academie = a.id
 JOIN enquete eq ON s.id_enquete = eq.id
-WHERE a.nom = 'Paris' AND eq.annee = 2020;
+WHERE a.nom = 'Paris' AND eq.annee = 2020 AND s.est_total = 0;
 ```
 </details>
 
@@ -390,6 +392,7 @@ SELECT a.nom, AVG(s.taux_insertion) as moyenne_insertion
 FROM statistique s
 JOIN etablissement e ON s.id_etablissement = e.id
 JOIN academie a ON e.id_academie = a.id
+WHERE s.est_total = 0
 GROUP BY a.nom
 HAVING AVG(s.taux_insertion) > 90
 ORDER BY moyenne_insertion DESC;
@@ -405,7 +408,7 @@ ORDER BY moyenne_insertion DESC;
 SELECT d.nom, AVG(s.salaire_net_median) as salaire_moyen
 FROM statistique s
 JOIN discipline d ON s.code_discipline = d.code
-WHERE s.salaire_net_median IS NOT NULL
+WHERE s.salaire_net_median IS NOT NULL AND s.est_total = 0
 GROUP BY d.nom
 ORDER BY salaire_moyen DESC
 LIMIT 1;
@@ -421,7 +424,7 @@ LIMIT 1;
 SELECT eq.situation, AVG(s.emplois_cadre) as moy_cadre
 FROM statistique s
 JOIN enquete eq ON s.id_enquete = eq.id
-WHERE eq.annee = 2018 AND s.emplois_cadre IS NOT NULL
+WHERE eq.annee = 2018 AND s.emplois_cadre IS NOT NULL AND s.est_total = 0
 GROUP BY eq.situation;
 ```
 </details>
@@ -436,7 +439,7 @@ SELECT dom.nom, COUNT(DISTINCT s.code_discipline) as nb_disciplines
 FROM statistique s
 JOIN discipline d ON s.code_discipline = d.code
 JOIN domaine dom ON d.code_domaine = dom.code
-WHERE s.taux_insertion IS NOT NULL
+WHERE s.taux_insertion IS NOT NULL AND s.est_total = 0
 GROUP BY dom.nom;
 ```
 </details>
@@ -451,7 +454,7 @@ SELECT e.nom, s.salaire_net_median - dn.salaire_net_median as bonus_salarial
 FROM statistique s
 JOIN etablissement e ON s.id_etablissement = e.id
 JOIN enquete eq ON s.id_enquete = eq.id
-JOIN donneesnationales dn ON s.code_discipline = dn.code_discipline AND s.id_enquete = dn.id_enquete
+JOIN donnees_nationales dn ON s.code_discipline = dn.code_discipline AND s.id_enquete = dn.id_enquete
 WHERE s.code_discipline = 'disc16' AND eq.annee = 2020 AND eq.situation = '30 mois après le diplôme'
   AND s.salaire_net_median > dn.salaire_net_median
 ORDER BY bonus_salarial DESC
@@ -488,7 +491,7 @@ WHERE rang = 1;
 </details>
 
 ### Défi 12 : L'évolution Fulgurante
-**Question** : Calculez l'évolution (différence) du salaire médian de l'Université "Toulouse 1" en Droit (disc09) entre l'année N-1 et l'année N, en utilisant la fonction de fenêtrage `LAG()`. (Recherche de l'année 2018).
+**Question** : Calculez l'évolution (différence) du salaire médian de l'Université "Toulouse 1" en Droit (disc02) entre l'année N-1 et l'année N, en utilisant la fonction de fenêtrage `LAG()`. (Recherche de l'année 2018).
 <details>
 <summary><b>Solution Optimale</b></summary>
 
@@ -499,7 +502,7 @@ WITH SalairesAnnuels AS (
     FROM statistique s
     JOIN enquete eq ON s.id_enquete = eq.id
     JOIN etablissement e ON s.id_etablissement = e.id
-    WHERE e.nom LIKE '%Toulouse 1%' AND s.code_discipline = 'disc09' AND eq.situation = '30 mois après le diplôme'
+    WHERE e.nom LIKE '%Toulouse 1%' AND s.code_discipline = 'disc02' AND eq.situation = '30 mois après le diplôme'
 )
 SELECT annee, salaire_net_median, salaire_passe, (salaire_net_median - salaire_passe) as evolution
 FROM SalairesAnnuels
@@ -517,6 +520,7 @@ WITH Totaux AS (
     SELECT d.nom, SUM(s.nombre_reponses) as total_rep
     FROM statistique s
     JOIN discipline d ON s.code_discipline = d.code
+    WHERE s.est_total = 0
     GROUP BY d.nom
 ),
 GrandTotal AS (
@@ -541,9 +545,9 @@ SELECT a.nom, AVG(s.salaire_net_median) as moyenne_academie
 FROM statistique s
 JOIN etablissement e ON s.id_etablissement = e.id
 JOIN academie a ON e.id_academie = a.id
-WHERE s.salaire_net_median IS NOT NULL
+WHERE s.salaire_net_median IS NOT NULL AND s.est_total = 0
 GROUP BY a.nom
-HAVING AVG(s.salaire_net_median) > (SELECT AVG(salaire_net_median) FROM statistique WHERE salaire_net_median IS NOT NULL)
+HAVING AVG(s.salaire_net_median) > (SELECT AVG(salaire_net_median) FROM statistique WHERE salaire_net_median IS NOT NULL AND est_total = 0)
 ORDER BY moyenne_academie DESC;
 ```
 </details>
@@ -556,14 +560,14 @@ ORDER BY moyenne_academie DESC;
 ```sql
 SELECT 
     CASE 
-        WHEN femmes < 33 THEN '1-Bas (<33%)'
-        WHEN femmes BETWEEN 33 AND 66 THEN '2-Moyen (33-66%)'
+        WHEN pct_femmes < 33 THEN '1-Bas (<33%)'
+        WHEN pct_femmes BETWEEN 33 AND 66 THEN '2-Moyen (33-66%)'
         ELSE '3-Haut (>66%)'
     END as categorie_femmes,
     AVG(emplois_cadre) as moyenne_emplois_cadres,
     COUNT(*) as echantillons
 FROM statistique
-WHERE femmes IS NOT NULL AND emplois_cadre IS NOT NULL
+WHERE pct_femmes IS NOT NULL AND emplois_cadre IS NOT NULL AND est_total = 0
 GROUP BY categorie_femmes
 ORDER BY categorie_femmes;
 ```

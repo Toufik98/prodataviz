@@ -4,247 +4,135 @@ import { useState } from 'react';
 import { useTranslations, useLocale } from 'next-intl';
 import {
     Database, Table2, Key, Link2, ArrowRight, Layers,
-    Hash, Type, Calendar, BarChart3, Users, Globe, GraduationCap,
-    ChevronDown, ChevronRight, Info, Zap
+    Hash, Calendar, BarChart3, Users, Globe, GraduationCap,
+    ChevronDown, ChevronRight, Info, Zap,
 } from 'lucide-react';
+import { LoadError, Loading } from '@/components/Status';
+import { useApi } from '@/lib/useApi';
+import { useFormats } from '@/lib/useFormats';
 
 /* ============================================================
-   Full database schema definition — 7 tables, 3NF
+   What each table is for. Columns, keys, volumes and indexes
+   are read from the database.
    ============================================================ */
-const SCHEMA = [
-    {
-        name: 'academie',
-        icon: <Globe size={18} />,
-        color: '#6366f1',
-        type: 'dimension',
-        description: {
-            fr: "29 academies francaises (metropole + outre-mer). Dimension geographique de plus haut niveau.",
-            en: "29 French academies (mainland + overseas). Highest-level geographic dimension."
-        },
-        columns: [
-            { name: 'id', type: 'TEXT', pk: true, desc: { fr: 'Code academie (ex: A01)', en: 'Academy code (e.g. A01)' } },
-            { name: 'nom', type: 'TEXT', nullable: false, desc: { fr: 'Nom (ex: Paris)', en: 'Name (e.g. Paris)' } },
-        ],
-        relations: [],
-        rowEstimate: '29',
+const TABLES = {
+    academie: {
+        icon: <Globe size={18} />, color: '#6366f1', type: 'dimension', x: 60, y: 30,
+        fr: "Les académies françaises, métropole et outre-mer.",
+        en: 'French education authorities, mainland and overseas.',
     },
-    {
-        name: 'etablissement',
-        icon: <GraduationCap size={18} />,
-        color: '#8b5cf6',
-        type: 'dimension',
-        description: {
-            fr: "101 universites et etablissements. Relie a une academie via id_academie.",
-            en: "101 universities and institutions. Linked to an academy via id_academie."
-        },
-        columns: [
-            { name: 'id', type: 'TEXT', pk: true, desc: { fr: 'N UAI (ex: 0751717J)', en: 'UAI number (e.g. 0751717J)' } },
-            { name: 'id_academie', type: 'TEXT', fk: 'academie.id', nullable: false, desc: { fr: 'FK vers academie', en: 'FK to academie' } },
-            { name: 'nom', type: 'TEXT', nullable: false, desc: { fr: 'Nom historique', en: 'Historical name' } },
-            { name: 'nom_actuel', type: 'TEXT', nullable: true, desc: { fr: 'Nom actuel si renomme', en: 'Current name if renamed' } },
-            { name: 'id_paysage', type: 'TEXT', nullable: true, desc: { fr: 'Identifiant Paysage ESR', en: 'Paysage ESR identifier' } },
-        ],
-        relations: [{ from: 'id_academie', to: 'academie', toCol: 'id', label: 'N:1' }],
-        rowEstimate: '101',
+    enquete: {
+        icon: <Calendar size={18} />, color: '#10b981', type: 'dimension', x: 290, y: 30,
+        fr: "Une enquête est une année, une situation (18 ou 30 mois après le diplôme) et un diplôme.",
+        en: 'A survey is a year, a situation (18 or 30 months after graduation) and a degree.',
     },
-    {
-        name: 'domaine',
-        icon: <Layers size={18} />,
-        color: '#ec4899',
-        type: 'dimension',
-        description: {
-            fr: "5 grands domaines de formation (DEG, LLA, SHS, STS, MEEF).",
-            en: "5 major training domains (DEG, LLA, SHS, STS, MEEF)."
-        },
-        columns: [
-            { name: 'code', type: 'TEXT', pk: true, desc: { fr: 'DEG|LLA|SHS|STS|MEEF', en: 'DEG|LLA|SHS|STS|MEEF' } },
-            { name: 'nom', type: 'TEXT', nullable: false, desc: { fr: 'Libelle complet', en: 'Full label' } },
-        ],
-        relations: [],
-        rowEstimate: '5',
+    domaine: {
+        icon: <Layers size={18} />, color: '#ec4899', type: 'dimension', x: 520, y: 30,
+        fr: 'Les grands domaines de formation : DEG, LLA, SHS, STS et MEEF.',
+        en: 'The main fields of study: DEG, LLA, SHS, STS and MEEF.',
     },
-    {
-        name: 'discipline',
-        icon: <Table2 size={18} />,
-        color: '#f59e0b',
-        type: 'dimension',
-        description: {
-            fr: "20 disciplines rattachees chacune a un domaine unique.",
-            en: "20 disciplines, each attached to a single domain."
-        },
-        columns: [
-            { name: 'code', type: 'TEXT', pk: true, desc: { fr: 'disc01 a disc20', en: 'disc01 to disc20' } },
-            { name: 'code_domaine', type: 'TEXT', fk: 'domaine.code', nullable: false, desc: { fr: 'FK vers domaine', en: 'FK to domaine' } },
-            { name: 'nom', type: 'TEXT', nullable: false, desc: { fr: 'Libelle (ex: Informatique)', en: 'Label (e.g. Computer Science)' } },
-        ],
-        relations: [{ from: 'code_domaine', to: 'domaine', toCol: 'code', label: 'N:1' }],
-        rowEstimate: '20',
+    etablissement: {
+        icon: <GraduationCap size={18} />, color: '#8b5cf6', type: 'dimension', x: 60, y: 200,
+        fr: "Les universités. Cinq noms y figurent deux fois, avant et après un changement de statut.",
+        en: 'Universities. Five names appear twice, before and after a change of status.',
     },
-    {
-        name: 'enquete',
-        icon: <Calendar size={18} />,
-        color: '#10b981',
-        type: 'dimension',
-        description: {
-            fr: "22 combinaisons (annee x situation x diplome). Dimension temporelle et contexte.",
-            en: "22 combinations (year x situation x diploma). Temporal & context dimension."
-        },
-        columns: [
-            { name: 'id', type: 'INTEGER', pk: true, desc: { fr: 'Auto-increment', en: 'Auto-increment' } },
-            { name: 'annee', type: 'TEXT', nullable: false, desc: { fr: '2010 a 2020', en: '2010 to 2020' } },
-            { name: 'situation', type: 'TEXT', nullable: false, desc: { fr: '18 ou 30 mois apres', en: '18 or 30 months after' } },
-            { name: 'diplome', type: 'TEXT', nullable: false, desc: { fr: 'MASTER LMD ou ENS', en: 'MASTER LMD or ENS' } },
-        ],
-        relations: [],
-        rowEstimate: '22',
+    discipline: {
+        icon: <Table2 size={18} />, color: '#f59e0b', type: 'dimension', x: 520, y: 200,
+        fr: "Les disciplines, et les ensembles qui en additionnent plusieurs (voir est_total).",
+        en: 'Disciplines, and the groups that add several of them up (see est_total).',
     },
-    {
-        name: 'statistique',
-        icon: <BarChart3 size={18} />,
-        color: '#ef4444',
-        type: 'fact',
-        description: {
-            fr: "Table de faits principale (~17 500 lignes). Chaque ligne = observation pour un (etablissement, discipline, enquete).",
-            en: "Main fact table (~17,500 rows). Each row = observation for one (institution, discipline, survey)."
-        },
-        columns: [
-            { name: 'id', type: 'INTEGER', pk: true, desc: { fr: 'Auto-increment', en: 'Auto-increment' } },
-            { name: 'id_etablissement', type: 'TEXT', fk: 'etablissement.id', nullable: false, desc: { fr: 'FK vers etablissement', en: 'FK to etablissement' } },
-            { name: 'code_discipline', type: 'TEXT', fk: 'discipline.code', nullable: false, desc: { fr: 'FK vers discipline', en: 'FK to discipline' } },
-            { name: 'id_enquete', type: 'INTEGER', fk: 'enquete.id', nullable: false, desc: { fr: 'FK vers enquete', en: 'FK to enquete' } },
-            { name: 'nombre_reponses', type: 'INTEGER', nullable: true, desc: { fr: 'Nombre de reponses', en: 'Response count' } },
-            { name: 'taux_insertion', type: 'FLOAT', nullable: true, desc: { fr: '% en emploi', en: '% employed' } },
-            { name: 'emplois_cadre', type: 'FLOAT', nullable: true, desc: { fr: '% cadre', en: '% executive' } },
-            { name: 'emplois_stables', type: 'FLOAT', nullable: true, desc: { fr: '% CDI/fonctionnaire', en: '% permanent' } },
-            { name: 'emplois_temps_plein', type: 'FLOAT', nullable: true, desc: { fr: '% temps plein', en: '% full-time' } },
-            { name: 'emplois_hors_region', type: 'FLOAT', nullable: true, desc: { fr: '% hors region', en: '% out of region' } },
-            { name: 'salaire_net_median', type: 'FLOAT', nullable: true, desc: { fr: 'Salaire net median', en: 'Median net salary' } },
-            { name: 'salaire_brut_annuel', type: 'FLOAT', nullable: true, desc: { fr: 'Salaire brut annuel', en: 'Annual gross salary' } },
-            { name: 'pct_femmes', type: 'FLOAT', nullable: true, desc: { fr: '% femmes', en: '% women' } },
-            { name: 'pct_boursiers', type: 'FLOAT', nullable: true, desc: { fr: '% boursiers', en: '% scholarship' } },
-        ],
-        relations: [
-            { from: 'id_etablissement', to: 'etablissement', toCol: 'id', label: 'N:1' },
-            { from: 'code_discipline', to: 'discipline', toCol: 'code', label: 'N:1' },
-            { from: 'id_enquete', to: 'enquete', toCol: 'id', label: 'N:1' },
-        ],
-        rowEstimate: '~17,500',
+    statistique: {
+        icon: <BarChart3 size={18} />, color: '#ef4444', type: 'fact', x: 220, y: 380,
+        fr: "Une ligne par université, discipline et enquête. Une case vide est une valeur non publiée.",
+        en: 'One row per university, discipline and survey. An empty cell is an unpublished value.',
     },
-    {
-        name: 'donnees_nationales',
-        icon: <Users size={18} />,
-        color: '#06b6d4',
-        type: 'fact',
-        description: {
-            fr: "361 agregats nationaux. Separee car pas d'etablissement individuel.",
-            en: "361 national aggregates. Separate because no individual institution."
-        },
-        columns: [
-            { name: 'id', type: 'INTEGER', pk: true, desc: { fr: 'Auto-increment', en: 'Auto-increment' } },
-            { name: 'code_discipline', type: 'TEXT', fk: 'discipline.code', nullable: false, desc: { fr: 'FK vers discipline', en: 'FK to discipline' } },
-            { name: 'id_enquete', type: 'INTEGER', fk: 'enquete.id', nullable: false, desc: { fr: 'FK vers enquete', en: 'FK to enquete' } },
-            { name: 'taux_insertion', type: 'FLOAT', nullable: true, desc: { fr: '% en emploi', en: '% employed' } },
-            { name: 'salaire_net_median', type: 'FLOAT', nullable: true, desc: { fr: 'Salaire net median', en: 'Median net salary' } },
-            { name: 'emplois_cadre', type: 'FLOAT', nullable: true, desc: { fr: '% cadre', en: '% executive' } },
-            { name: 'emplois_stables', type: 'FLOAT', nullable: true, desc: { fr: '% CDI/fonctionnaire', en: '% permanent' } },
-        ],
-        relations: [
-            { from: 'code_discipline', to: 'discipline', toCol: 'code', label: 'N:1' },
-            { from: 'id_enquete', to: 'enquete', toCol: 'id', label: 'N:1' },
-        ],
-        rowEstimate: '361',
+    donnees_nationales: {
+        icon: <Users size={18} />, color: '#06b6d4', type: 'fact', x: 520, y: 380,
+        fr: "Les valeurs nationales publiées par le ministère, gardées à part des universités.",
+        en: 'National values published by the ministry, kept apart from universities.',
     },
-];
+};
 
-/* ============================================================
-   Relation lines data for the ERD view
-   ============================================================ */
-const ERD_RELATIONS = [
-    { from: 'academie', to: 'etablissement', label: '1:N', desc: { fr: 'contient', en: 'contains' } },
-    { from: 'domaine', to: 'discipline', label: '1:N', desc: { fr: 'regroupe', en: 'groups' } },
-    { from: 'etablissement', to: 'statistique', label: '1:N', desc: { fr: 'produit', en: 'produces' } },
-    { from: 'discipline', to: 'statistique', label: '1:N', desc: { fr: 'concerne', en: 'concerns' } },
-    { from: 'enquete', to: 'statistique', label: '1:N', desc: { fr: 'mesure', en: 'measures' } },
-    { from: 'discipline', to: 'donnees_nationales', label: '1:N', desc: { fr: 'agrege', en: 'aggregates' } },
-    { from: 'enquete', to: 'donnees_nationales', label: '1:N', desc: { fr: 'mesure', en: 'measures' } },
-];
+const COLUMNS = {
+    'academie.id': { fr: 'Code (ex. : A01)', en: 'Code (e.g. A01)' },
+    'domaine.code': { fr: 'DEG, LLA, SHS, STS ou MEEF', en: 'DEG, LLA, SHS, STS or MEEF' },
+    'discipline.code': { fr: 'Code (ex. : disc16)', en: 'Code (e.g. disc16)' },
+    'etablissement.id': { fr: 'Numéro UAI (ex. : 0751717J)', en: 'UAI number (e.g. 0751717J)' },
+    annee: { fr: "Année de l'enquête, 2010 à 2020", en: 'Survey year, 2010 to 2020' },
+    situation: { fr: '18 ou 30 mois après le diplôme', en: '18 or 30 months after graduation' },
+    diplome: { fr: 'MASTER LMD ou MASTER ENS', en: 'MASTER LMD or MASTER ENS' },
+    nom: { fr: 'Nom', en: 'Name' },
+    nom_actuel: { fr: "Nom actuel, si l'établissement a été renommé", en: 'Current name, if renamed' },
+    id_paysage: { fr: 'Identifiant dans le référentiel du ministère', en: "Identifier in the ministry's register" },
+    nombre_reponses: { fr: 'Nombre de répondants', en: 'Number of respondents' },
+    taux_reponse: { fr: 'Taux de réponse, en %', en: 'Response rate, in %' },
+    poids_discipline: { fr: "Poids de la discipline, en %", en: 'Weight of the discipline, in %' },
+    taux_insertion: { fr: 'En emploi, en % des diplômés présents sur le marché du travail', en: 'Employed, as a % of graduates in the labour market' },
+    taux_emploi: { fr: 'En emploi, en % de tous les diplômés (2020 seulement)', en: 'Employed, as a % of all graduates (2020 only)' },
+    taux_emploi_salarie: { fr: 'Salariés en France, en % de tous les diplômés (2020 seulement)', en: 'Employees in France, as a % of all graduates (2020 only)' },
+    emplois_cadre: { fr: 'Emplois cadres, en %', en: 'Executive jobs, in %' },
+    emplois_cadre_ou_prof_inter: { fr: 'Cadres ou professions intermédiaires, en %', en: 'Executive or intermediate jobs, in %' },
+    emplois_stables: { fr: 'Emplois stables, en %', en: 'Permanent jobs, in %' },
+    emplois_temps_plein: { fr: 'Temps plein, en %', en: 'Full-time jobs, in %' },
+    emplois_hors_region: { fr: "Emplois hors de la région de l'université, en %", en: "Jobs outside the university's region, in %" },
+    salaire_net_median: { fr: 'Salaire net médian, en euros par mois', en: 'Median net salary, in euros per month' },
+    salaire_brut_annuel: { fr: 'Salaire brut annuel, en euros', en: 'Annual gross salary, in euros' },
+    taux_chomage_regional: { fr: 'Taux de chômage régional, en %', en: 'Regional unemployment rate, in %' },
+    salaire_median_regional: { fr: 'Salaire médian régional, en euros', en: 'Regional median salary, in euros' },
+    salaire_regional_q1: { fr: 'Premier quartile du salaire régional', en: 'First quartile of the regional salary' },
+    salaire_regional_q3: { fr: 'Troisième quartile du salaire régional', en: 'Third quartile of the regional salary' },
+    pct_femmes: { fr: 'Femmes, en %', en: 'Women, in %' },
+    pct_boursiers: { fr: 'Boursiers, en %', en: 'Scholarship holders, in %' },
+    remarque: { fr: 'Remarque du ministère sur la qualité de la ligne', en: "The ministry's note on the quality of the row" },
+    est_total: { fr: "1 si la ligne additionne d'autres disciplines", en: '1 if the row adds up other disciplines' },
+};
 
 /* ============================================================
    Component: TableCard
    ============================================================ */
-function TableCard({ table, locale, isSelected, onSelect }) {
-    const [expanded, setExpanded] = useState(false);
-    const isFact = table.type === 'fact';
+function TableCard({ name, table, locale, startOpen = false }) {
+    const t = useTranslations('Schema');
+    const [expanded, setExpanded] = useState(startOpen);
+    const { icon, color, type, [locale]: description } = TABLES[name];
 
     return (
-        <div
-            className={`schema-table-card ${isSelected ? 'selected' : ''} ${isFact ? 'fact' : 'dimension'}`}
-            style={{ '--table-color': table.color }}
-            onClick={() => onSelect(table.name)}
-        >
+        <div className={`schema-table-card ${type}`} style={{ '--table-color': color }}>
             <div className="schema-table-header">
                 <div className="schema-table-name">
-                    <span className="schema-table-icon" style={{ color: table.color }}>{table.icon}</span>
-                    <h3>{table.name}</h3>
-                    <span className={`schema-table-badge ${isFact ? 'fact' : 'dimension'}`}>
-                        {isFact ? 'FACT' : 'DIM'}
-                    </span>
-                </div>
-                <div className="schema-table-meta">
-                    <span className="schema-table-rows">
-                        <Hash size={12} /> {table.rowEstimate}
-                    </span>
-                    <span className="schema-table-cols">
-                        {table.columns.length} cols
-                    </span>
+                    <span className="schema-table-icon" style={{ color }}>{icon}</span>
+                    <h3>{name}</h3>
+                    <span className={`schema-table-badge ${type}`}>{t(type)}</span>
                 </div>
             </div>
+            <div className="schema-table-meta">
+                <span className="schema-table-rows"><Hash size={12} aria-hidden="true" /> {t('rows', { count: table.row_count })}</span>
+                <span className="schema-table-cols">{t('columns', { count: table.columns.length })}</span>
+            </div>
+            <p className="schema-table-desc">{description}</p>
 
-            <p className="schema-table-desc">{table.description[locale]}</p>
-
-            <button
-                className="schema-expand-btn"
-                onClick={(e) => { e.stopPropagation(); setExpanded(!expanded); }}
-            >
-                {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                {expanded
-                    ? (locale === 'fr' ? 'Masquer les colonnes' : 'Hide columns')
-                    : (locale === 'fr' ? `Voir les ${table.columns.length} colonnes` : `View ${table.columns.length} columns`)
-                }
+            <button type="button" className="schema-expand-btn" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+                {expanded ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+                {expanded ? t('hide_columns') : t('show_columns', { count: table.columns.length })}
             </button>
 
             {expanded && (
-                <div className="schema-columns-list">
-                    {table.columns.map(col => (
-                        <div key={col.name} className={`schema-col-row ${col.pk ? 'pk' : ''} ${col.fk ? 'fk' : ''}`}>
-                            <div className="schema-col-icons">
-                                {col.pk && <Key size={12} className="schema-icon-pk" />}
-                                {col.fk && <Link2 size={12} className="schema-icon-fk" />}
+                <div className="schema-columns-list" tabIndex={0} role="region" aria-label={t('select', { name })}>
+                    {table.columns.map(col => {
+                        const fk = table.foreign_keys.find(f => f.from_col === col.name);
+                        const text = COLUMNS[`${name}.${col.name}`] || COLUMNS[col.name];
+                        return (
+                            <div key={col.name} className={`schema-col-row ${col.pk ? 'pk' : ''} ${fk ? 'fk' : ''}`}>
+                                <div className="schema-col-icons">
+                                    {col.pk && <Key size={12} className="schema-icon-pk" aria-label="PK" />}
+                                    {fk && <Link2 size={12} className="schema-icon-fk" aria-label="FK" />}
+                                </div>
+                                <span className="schema-col-name">{col.name}</span>
+                                <span className="schema-col-type">{col.type}</span>
+                                {fk && <span className="schema-col-fk-ref"><ArrowRight size={10} aria-hidden="true" /> {fk.to_table}.{fk.to_col}</span>}
+                                {text && <span className="schema-col-desc">{text[locale]}</span>}
                             </div>
-                            <span className="schema-col-name">{col.name}</span>
-                            <span className="schema-col-type">{col.type}</span>
-                            {col.fk && (
-                                <span className="schema-col-fk-ref">
-                                    <ArrowRight size={10} /> {col.fk}
-                                </span>
-                            )}
-                            <span className="schema-col-desc">{col.desc[locale]}</span>
-                        </div>
-                    ))}
-                </div>
-            )}
-
-            {table.relations.length > 0 && expanded && (
-                <div className="schema-relations">
-                    <div className="schema-relations-title">
-                        <Link2 size={12} /> {locale === 'fr' ? 'Relations' : 'Relations'}
-                    </div>
-                    {table.relations.map((rel, i) => (
-                        <div key={i} className="schema-relation-item">
-                            <span className="schema-rel-badge">{rel.label}</span>
-                            {table.name}.{rel.from} <ArrowRight size={10} /> {rel.to}.{rel.toCol}
-                        </div>
-                    ))}
+                        );
+                    })}
                 </div>
             )}
         </div>
@@ -254,24 +142,17 @@ function TableCard({ table, locale, isSelected, onSelect }) {
 /* ============================================================
    Component: ERD Diagram (visual)
    ============================================================ */
-function ERDDiagram({ locale, selectedTable, onSelect }) {
-    /* Position each table box in a star-schema inspired layout */
-    const positions = {
-        academie:           { x: 60,  y: 30 },
-        etablissement:      { x: 60,  y: 200 },
-        domaine:            { x: 520, y: 30 },
-        discipline:         { x: 520, y: 200 },
-        enquete:            { x: 290, y: 30 },
-        statistique:        { x: 220, y: 380 },
-        donnees_nationales: { x: 520, y: 380 },
-    };
-
-    const BOX_W = 170;
+function ERDDiagram({ schema, selectedTable, onSelect }) {
+    const t = useTranslations('Schema');
+    const BOX_W = 190;
     const BOX_H = 52;
 
+    // Drawn from the table that is pointed at to the one that holds the key.
+    const relations = Object.entries(schema).flatMap(([name, table]) => table.foreign_keys.map(fk => ({ from: fk.to_table, to: name })));
+
     function getAnchor(fromName, toName) {
-        const from = positions[fromName];
-        const to = positions[toName];
+        const from = TABLES[fromName];
+        const to = TABLES[toName];
         const fCx = from.x + BOX_W / 2;
         const fCy = from.y + BOX_H / 2;
         const tCx = to.x + BOX_W / 2;
@@ -293,7 +174,7 @@ function ERDDiagram({ locale, selectedTable, onSelect }) {
 
     return (
         <div className="schema-erd-container">
-            <svg className="schema-erd-svg" viewBox="0 0 750 480" preserveAspectRatio="xMidYMid meet">
+            <svg className="schema-erd-svg" viewBox="0 0 770 480" preserveAspectRatio="xMidYMid meet">
                 <defs>
                     <marker id="arrow" viewBox="0 0 10 7" refX="10" refY="3.5" markerWidth="8" markerHeight="6" orient="auto-start-reverse">
                         <polygon points="0 0, 10 3.5, 0 7" fill="rgba(255,255,255,0.4)" />
@@ -301,7 +182,7 @@ function ERDDiagram({ locale, selectedTable, onSelect }) {
                 </defs>
 
                 {/* Relation lines */}
-                {ERD_RELATIONS.map((rel, i) => {
+                {relations.map((rel, i) => {
                     const { fx, fy, tx, ty } = getAnchor(rel.from, rel.to);
                     const mx = (fx + tx) / 2;
                     const my = (fy + ty) / 2;
@@ -316,35 +197,44 @@ function ERDDiagram({ locale, selectedTable, onSelect }) {
                                 markerEnd="url(#arrow)"
                             />
                             <text x={mx} y={my - 6} textAnchor="middle" fill="rgba(255,255,255,0.5)" fontSize="10" fontWeight="600">
-                                {rel.label}
-                            </text>
-                            <text x={mx} y={my + 8} textAnchor="middle" fill="rgba(255,255,255,0.3)" fontSize="9" fontStyle="italic">
-                                {rel.desc[locale]}
+                                1:N
                             </text>
                         </g>
                     );
                 })}
 
                 {/* Table boxes */}
-                {SCHEMA.map(table => {
-                    const pos = positions[table.name];
-                    const isSelected = selectedTable === table.name;
-                    const isFact = table.type === 'fact';
+                {Object.entries(schema).map(([name, table]) => {
+                    const pos = TABLES[name];
+                    const isSelected = selectedTable === name;
                     return (
-                        <g key={table.name} onClick={() => onSelect(table.name)} style={{ cursor: 'pointer' }}>
+                        <g
+                            key={name}
+                            className="erd-table"
+                            role="button"
+                            tabIndex={0}
+                            aria-pressed={isSelected}
+                            onClick={() => onSelect(name)}
+                            onKeyDown={e => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    onSelect(name);
+                                }
+                            }}
+                        >
                             <rect
                                 x={pos.x} y={pos.y}
                                 width={BOX_W} height={BOX_H}
                                 rx={10} ry={10}
                                 fill={isSelected ? 'rgba(99,102,241,0.25)' : 'rgba(17,24,39,0.7)'}
-                                stroke={isSelected ? table.color : 'rgba(255,255,255,0.12)'}
+                                stroke={isSelected ? pos.color : 'rgba(255,255,255,0.12)'}
                                 strokeWidth={isSelected ? 2.5 : 1.5}
                             />
                             {/* Color accent bar */}
                             <rect
                                 x={pos.x} y={pos.y}
                                 width={5} height={BOX_H}
-                                rx={2} fill={table.color}
+                                rx={2} fill={pos.color}
                                 opacity={isSelected ? 1 : 0.6}
                             />
                             <text
@@ -353,13 +243,13 @@ function ERDDiagram({ locale, selectedTable, onSelect }) {
                                 fontSize="13" fontWeight="700"
                                 fontFamily="JetBrains Mono, monospace"
                             >
-                                {table.name}
+                                {name}
                             </text>
                             <text
                                 x={pos.x + 18} y={pos.y + 38}
-                                fill="rgba(255,255,255,0.4)" fontSize="10"
+                                fill="rgba(255,255,255,0.65)" fontSize="11"
                             >
-                                {isFact ? 'FACT' : 'DIM'} | {table.rowEstimate} rows | {table.columns.length} cols
+                                {t('rows', { count: table.row_count })}, {t('columns', { count: table.columns.length })}
                             </text>
                         </g>
                     );
@@ -372,85 +262,59 @@ function ERDDiagram({ locale, selectedTable, onSelect }) {
 /* ============================================================
    Main Page Component
    ============================================================ */
-export default function SchemaPage() {
+function Content({ schema }) {
     const t = useTranslations('Schema');
     const locale = useLocale();
+    const { number } = useFormats();
     const [selectedTable, setSelectedTable] = useState(null);
     const [viewMode, setViewMode] = useState('erd'); // 'erd' | 'list'
 
-    const dimensions = SCHEMA.filter(t => t.type === 'dimension');
-    const facts = SCHEMA.filter(t => t.type === 'fact');
-
-    const handleSelect = (name) => {
-        setSelectedTable(prev => prev === name ? null : name);
-    };
+    const names = Object.keys(TABLES).filter(name => schema[name]);
+    const dimensions = names.filter(name => TABLES[name].type === 'dimension');
+    const facts = names.filter(name => TABLES[name].type === 'fact');
+    const relations = names.reduce((sum, name) => sum + schema[name].foreign_keys.length, 0);
+    // The other ones are created by SQLite itself, for the keys.
+    const indexes = names.flatMap(name => schema[name].indexes.filter(i => !i.startsWith('sqlite_')).map(index => [index, name]));
+    const stats = [
+        [Table2, names.length, 'tables'], [Layers, dimensions.length, 'dimensions'],
+        [BarChart3, facts.length, 'fact_tables'], [Link2, relations, 'relations'],
+    ];
 
     return (
         <>
-            <div className="page-header">
-                <h1><Database className="page-header-icon" /> {t('title')}</h1>
-                <p>{t('subtitle')}</p>
-            </div>
-
             {/* Stats bar */}
             <div className="schema-stats-bar">
-                <div className="schema-stat">
-                    <Table2 size={16} />
-                    <span><strong>7</strong> {t('tables')}</span>
-                </div>
-                <div className="schema-stat">
-                    <Layers size={16} />
-                    <span><strong>5</strong> {t('dimensions')}</span>
-                </div>
-                <div className="schema-stat">
-                    <BarChart3 size={16} />
-                    <span><strong>2</strong> {t('fact_tables')}</span>
-                </div>
-                <div className="schema-stat">
-                    <Link2 size={16} />
-                    <span><strong>7</strong> {t('relations')}</span>
-                </div>
-                <div className="schema-stat">
-                    <Zap size={16} />
-                    <span>3NF</span>
-                </div>
+                {stats.map(([Icon, value, label]) => (
+                    <div className="schema-stat" key={label}>
+                        <Icon size={16} aria-hidden="true" />
+                        <span><strong>{number(value)}</strong> {t(label)}</span>
+                    </div>
+                ))}
 
                 <div style={{ flex: 1 }} />
 
                 {/* View toggle */}
                 <div className="schema-view-toggle">
-                    <button
-                        className={viewMode === 'erd' ? 'active' : ''}
-                        onClick={() => setViewMode('erd')}
-                    >
-                        {t('view_diagram')}
-                    </button>
-                    <button
-                        className={viewMode === 'list' ? 'active' : ''}
-                        onClick={() => setViewMode('list')}
-                    >
-                        {t('view_details')}
-                    </button>
+                    {[['erd', 'view_diagram'], ['list', 'view_details']].map(([mode, label]) => (
+                        <button key={mode} type="button" aria-pressed={viewMode === mode} className={viewMode === mode ? 'active' : ''} onClick={() => setViewMode(mode)}>
+                            {t(label)}
+                        </button>
+                    ))}
                 </div>
             </div>
 
             {/* ERD View */}
             {viewMode === 'erd' && (
-                <div className="card" style={{ padding: 24 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16, color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                        <Info size={14} />
+                <div className="card schema-card">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16, color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+                        <Info size={14} style={{ flexShrink: 0 }} aria-hidden="true" />
                         {t('erd_hint')}
                     </div>
-                    <ERDDiagram locale={locale} selectedTable={selectedTable} onSelect={handleSelect} />
+                    <ERDDiagram schema={Object.fromEntries(names.map(name => [name, schema[name]]))} selectedTable={selectedTable} onSelect={name => setSelectedTable(prev => (prev === name ? null : name))} />
 
                     {selectedTable && (
                         <div style={{ marginTop: 24 }}>
-                            <TableCard
-                                table={SCHEMA.find(t => t.name === selectedTable)}
-                                locale={locale}
-                                isSelected={true}
-                                onSelect={handleSelect}
-                            />
+                            <TableCard key={selectedTable} name={selectedTable} table={schema[selectedTable]} locale={locale} startOpen />
                         </div>
                     )}
                 </div>
@@ -459,65 +323,48 @@ export default function SchemaPage() {
             {/* List View */}
             {viewMode === 'list' && (
                 <>
-                    <div style={{ marginBottom: 12 }}>
-                        <h2 className="schema-section-title">
-                            <Layers size={18} /> {t('section_dimensions')}
-                        </h2>
-                    </div>
-                    <div className="schema-grid">
-                        {dimensions.map(table => (
-                            <TableCard
-                                key={table.name}
-                                table={table}
-                                locale={locale}
-                                isSelected={selectedTable === table.name}
-                                onSelect={handleSelect}
-                            />
-                        ))}
-                    </div>
-
-                    <div style={{ marginTop: 32, marginBottom: 12 }}>
-                        <h2 className="schema-section-title">
-                            <BarChart3 size={18} /> {t('section_facts')}
-                        </h2>
-                    </div>
-                    <div className="schema-grid">
-                        {facts.map(table => (
-                            <TableCard
-                                key={table.name}
-                                table={table}
-                                locale={locale}
-                                isSelected={selectedTable === table.name}
-                                onSelect={handleSelect}
-                            />
-                        ))}
-                    </div>
+                    {[['section_dimensions', Layers, dimensions], ['section_facts', BarChart3, facts]].map(([title, Icon, list]) => (
+                        <section key={title} style={{ marginBottom: 32 }}>
+                            <h2 className="schema-section-title" style={{ marginBottom: 12 }}><Icon size={18} aria-hidden="true" /> {t(title)}</h2>
+                            <div className="schema-grid">
+                                {list.map(name => <TableCard key={name} name={name} table={schema[name]} locale={locale} />)}
+                            </div>
+                        </section>
+                    ))}
 
                     {/* Index info */}
-                    <div className="card" style={{ marginTop: 32, padding: 24 }}>
+                    <div className="card schema-card">
                         <h3 style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '1.05rem', fontWeight: 700, marginBottom: 16, color: 'var(--accent-light)' }}>
-                            <Zap size={18} /> {t('index_title')}
+                            <Zap size={18} aria-hidden="true" /> {t('index_title')}
                         </h3>
                         <div className="schema-index-grid">
-                            <div className="schema-index-card">
-                                <code>ix_statistique_recherche</code>
-                                <span className="schema-index-on">ON statistique(id_etablissement, code_discipline, id_enquete)</span>
-                                <p>{t('index_composite_desc')}</p>
-                            </div>
-                            <div className="schema-index-card">
-                                <code>ix_stat_salaire</code>
-                                <span className="schema-index-on">ON statistique(salaire_net_median DESC)</span>
-                                <p>{t('index_salary_desc')}</p>
-                            </div>
-                            <div className="schema-index-card">
-                                <code>ix_stat_insertion</code>
-                                <span className="schema-index-on">ON statistique(taux_insertion DESC)</span>
-                                <p>{t('index_insertion_desc')}</p>
-                            </div>
+                            {indexes.map(([index, table]) => (
+                                <div className="schema-index-card" key={index}>
+                                    <code>{index}</code>
+                                    <p>{t('index_on', { table })}</p>
+                                </div>
+                            ))}
                         </div>
                     </div>
                 </>
             )}
+        </>
+    );
+}
+
+export default function SchemaPage() {
+    const t = useTranslations('Schema');
+    const schema = useApi('/api/sql/schema');
+
+    return (
+        <>
+            <div className="page-header">
+                <h1><Database className="page-header-icon" /> {t('title')}</h1>
+                <p>{t('subtitle')}</p>
+            </div>
+            {schema.loading && <Loading />}
+            {schema.error && <div className="card"><LoadError error={schema.error} onRetry={schema.retry} /></div>}
+            {schema.data && <Content schema={schema.data} />}
         </>
     );
 }
