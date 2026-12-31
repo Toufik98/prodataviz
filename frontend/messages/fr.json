@@ -233,7 +233,8 @@
     "stack_api": "API",
     "stack_site": "Site",
     "stack_data": "Données",
-    "stack_data_value": "SQLite, 7 tables"
+    "stack_data_value": "SQLite, 7 tables",
+    "api_docs": "Documentation de l'API"
   },
   "Common": {
     "loading": "Chargement…",

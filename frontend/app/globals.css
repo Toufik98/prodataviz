@@ -1011,6 +1011,7 @@ a:hover {
   font-size: 0.95rem;
   line-height: 1.8;
   margin-bottom: 16px;
+  white-space: pre-line;
 }
 
 .learn-concepts {

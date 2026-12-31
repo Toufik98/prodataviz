@@ -6,7 +6,7 @@ import { useTranslations } from 'next-intl';
 
 const Editor = dynamic(() => import('@monaco-editor/react'), { ssr: false });
 
-/** The SQL editor. Ctrl+Enter calls `onRun`; Tab moves on to the next control instead of being trapped. */
+/** The SQL editor. Ctrl+Enter gives `onRun` the text, which `value` may not hold yet; Tab moves on to the next control instead of being trapped. */
 export default function SqlEditor({ value, onChange, onRun, height }) {
     const t = useTranslations('SqlLab');
     // The editor keeps the function it received first: it reads the current one here.
@@ -23,7 +23,7 @@ export default function SqlEditor({ value, onChange, onRun, height }) {
                 id: 'execute-query',
                 label: t('btn_execute'),
                 keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter],
-                run: () => run.current(),
+                run: () => run.current(editor.getValue()),
             })}
             loading={t('editor_loading')}
             theme="vs-dark"

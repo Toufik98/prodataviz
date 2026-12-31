@@ -1,6 +1,6 @@
 /**
  * The public address, in miniature: one origin for the site and its API, with the same paths as in production.
- * /projects/prodataviz/{api/…,docs,redoc,openapi.json} go to the API without the prefix, the rest to the site.
+ * /projects/prodataviz/api/… goes to the API without the prefix, the rest to the site.
  */
 import http from 'node:http';
 
@@ -9,7 +9,7 @@ const site = new URL(process.env.FRONTEND || 'http://127.0.0.1:3000');
 const api = new URL(process.env.BACKEND || 'http://127.0.0.1:8000');
 
 http.createServer((req, res) => {
-    const toApi = new RegExp(`^${PREFIX}/(api/|docs\\b|redoc\\b|openapi\\.json)`).test(req.url);
+    const toApi = req.url.startsWith(`${PREFIX}/api/`);
     const target = toApi ? api : site;
     const upstream = http.request({
         host: target.hostname,

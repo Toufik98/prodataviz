@@ -244,6 +244,7 @@ Full French and English support powered by `next-intl`:
 |----------|-------------|
 | [Database Architecture](docs/architecture.md) | Diagram, data model, indexes |
 | [What the figures say](docs/api-chiffres.md) | National values, simple means, missing values (in French) |
+| [API reference](https://tferhat.com/projects/prodataviz/api/docs) | Every route, to try in the browser |
 | [SQL Guide](docs/sql_guide.md) | 15 more exercises with solutions; those of the 20 challenges are on the site |
 
 ---

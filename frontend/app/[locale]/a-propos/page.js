@@ -1,8 +1,9 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { Info, BarChart3, Wrench, Zap, Palette, Database, FolderOpen, Users } from 'lucide-react';
+import { Info, BarChart3, BookOpen, Wrench, Zap, Palette, Database, FolderOpen, Users } from 'lucide-react';
 import { LoadError, Loading } from '@/components/Status';
+import { API_BASE } from '@/lib/api';
 import { YEARS } from '@/lib/survey';
 import { useApi } from '@/lib/useApi';
 import { useFormats } from '@/lib/useFormats';
@@ -64,6 +65,7 @@ export default function APropos() {
                             {stack.map(([Icon, label, value]) => (
                                 <li key={label}><Icon size={16} aria-hidden="true" /> <span><strong>{label}</strong> : {value}</span></li>
                             ))}
+                            <li><BookOpen size={16} aria-hidden="true" /> <a href={`${API_BASE}/api/docs`}>{t('api_docs')}</a></li>
                         </ul>
                     </div>
                 </div>

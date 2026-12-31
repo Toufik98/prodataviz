@@ -36,15 +36,15 @@ LIMIT 10;`;
     const [expandedTables, setExpandedTables] = useState({});
     const [activeTab, setActiveTab] = useState('results');
 
-    const executeQuery = async () => {
+    const executeQuery = async (query = sql) => {
         if (loading) return;
         setLoading(true);
         setError(null);
         setExplain(null);
         try {
             // One after the other: the API runs few queries at once, all visitors included.
-            const res = await apiPost(`/api/sql/execute?lang=${locale}`, { sql });
-            const exp = await apiPost(`/api/sql/explain?lang=${locale}`, { sql });
+            const res = await apiPost(`/api/sql/execute?lang=${locale}`, { sql: query });
+            const exp = await apiPost(`/api/sql/explain?lang=${locale}`, { sql: query });
             setResult(res);
             setExplain(exp);
             setActiveTab('results');
@@ -117,7 +117,7 @@ LIMIT 10;`;
                 {/* Editor + Results */}
                 <div className="editor-area">
                     <div className="editor-toolbar">
-                        <button className="btn btn-primary btn-sm" style={{ display: 'flex', alignItems: 'center', gap: '6px' }} onClick={executeQuery} disabled={loading}>
+                        <button className="btn btn-primary btn-sm" style={{ display: 'flex', alignItems: 'center', gap: '6px' }} onClick={() => executeQuery()} disabled={loading}>
                             {loading ? <Loader2 size={16} className="animate-spin" /> : <Play size={16} />} {loading ? t('btn_executing') : t('btn_execute')}
                         </button>
                         <button className="btn btn-secondary btn-sm" style={{ display: 'flex', alignItems: 'center', gap: '6px' }} onClick={() => setActiveTab('explain')}>

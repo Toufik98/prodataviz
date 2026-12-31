@@ -157,12 +157,12 @@ function Challenge({ detail, locale, onSolved }) {
     const [loading, setLoading] = useState(false);
     const [showHints, setShowHints] = useState(0);
 
-    const submit = async () => {
+    const submit = async (query = sql) => {
         if (loading) return;
         setLoading(true);
         setError(null);
         try {
-            const res = await apiPost(`/api/sql/challenges/${detail.id}/submit?lang=${locale}`, { sql });
+            const res = await apiPost(`/api/sql/challenges/${detail.id}/submit?lang=${locale}`, { sql: query });
             setResult(res);
             if (res.correct) onSolved(res.user_score);
         } catch (e) {
@@ -214,7 +214,7 @@ function Challenge({ detail, locale, onSolved }) {
             {/* Editor */}
             <div className="editor-box">
                 <div className="editor-toolbar">
-                    <button type="button" className="btn btn-primary btn-sm" onClick={submit} disabled={loading}>
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => submit()} disabled={loading}>
                         {loading ? <Loader2 size={16} className="animate-spin" /> : <Play size={16} />}
                         {loading ? t('btn_submitting') : t('btn_submit')}
                     </button>
@@ -247,6 +247,7 @@ function Challenge({ detail, locale, onSolved }) {
                                 {t('result_rows_matched', { user: result.user_row_count, expected: result.expected_row_count })}
                             </span>
                         </div>
+                        {result.message && <p role="alert" style={{ marginBottom: 16, lineHeight: 1.6 }}>{result.message}</p>}
 
                         {/* Score comparison */}
                         <div className="score-comparison">

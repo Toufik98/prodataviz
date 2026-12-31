@@ -312,14 +312,14 @@ export default function ApprendreSql() {
         setExampleLoading(false);
     };
 
-    const runPractice = async () => {
+    const runPractice = async (query = practiceSql) => {
         if (practiceLoading) return;
         setPracticeLoading(true);
         setPracticeError(null);
         setPracticeCorrect(null);
         try {
             // One after the other: the API runs few queries at once, all visitors included.
-            const userRes = await apiPost(`/api/sql/execute?lang=${lang}`, { sql: practiceSql || lesson.practice.startSql });
+            const userRes = await apiPost(`/api/sql/execute?lang=${lang}`, { sql: query || lesson.practice.startSql });
             const solRes = await apiPost(`/api/sql/execute?lang=${lang}`, { sql: lesson.practice.solution });
             setPracticeResult(userRes);
 
@@ -489,7 +489,7 @@ export default function ApprendreSql() {
                         </div>
 
                         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
-                            <button className="btn btn-primary btn-sm" onClick={runPractice} disabled={practiceLoading}>
+                            <button className="btn btn-primary btn-sm" onClick={() => runPractice()} disabled={practiceLoading}>
                                 {practiceLoading
                                     ? <><Loader2 size={14} className="animate-spin" /> {t('checking')}</>
                                     : <><Play size={14} /> {t('submit_answer')}</>}

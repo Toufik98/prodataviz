@@ -61,7 +61,7 @@ PIDS+=($!)
 
 echo ""
 echo "  Site -> http://localhost:${FE_PORT}/projects/prodataviz/fr/"
-echo "  API  -> http://localhost:${BE_PORT}/docs"
+echo "  API  -> http://localhost:${BE_PORT}/api/docs"
 echo "  Ctrl+C stops both."
 echo ""
 

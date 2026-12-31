@@ -244,6 +244,7 @@ Support complet français et anglais grâce à `next-intl` :
 |----------|-------------|
 | [Architecture de la BDD](docs/architecture.md) | Diagramme, modèle de données, index |
 | [Ce que disent les chiffres](docs/api-chiffres.md) | Valeurs nationales, moyennes simples, valeurs absentes |
+| [Référence de l'API](https://tferhat.com/projects/prodataviz/api/docs) | Toutes les routes, à essayer dans le navigateur |
 | [Guide SQL](docs/sql_guide.md) | 15 autres exercices avec solutions ; celles des 20 défis sont sur le site |
 
 ---

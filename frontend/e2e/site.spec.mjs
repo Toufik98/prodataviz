@@ -25,6 +25,7 @@ test.describe('links', () => {
                 await expect(page.locator('html')).toHaveAttribute('lang', locale);
                 await settled(page);
                 await expect(page.locator('.load-error')).toHaveCount(0);
+                expect(await page.locator('.sidebar-logo img').evaluate(async img => { await img.decode(); return img.naturalWidth; }), path).toBeGreaterThan(0);
                 await expect(page.locator('body')).not.toContainText(/MISSING_MESSAGE|(Common|Explorer|Defis|Comparer|Schema|About|Ranking)\.[a-z_]+/);
                 expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), path).toBeLessThanOrEqual(0);
             }
@@ -32,9 +33,51 @@ test.describe('links', () => {
         });
     }
 
-    test('the API documentation keeps its addresses', async ({ request }) => {
-        for (const path of ['docs', 'redoc', 'openapi.json', 'api/domaines']) {
-            expect((await request.get(`${BASE}/${path}`)).status(), path).toBe(200);
+    for (const locale of ['fr', 'en']) {
+        test(`nothing is wider than the screen in ${locale}, from 360 to 1440 px`, async ({ page }) => {
+            test.slow();
+            const wide = [];
+            for (const path of [...PAGES, 'defis/?defi=7', 'explorer/?fragiles=1']) {
+                await open(page, `${locale}/${path}`);
+                await settled(page);
+                for (const width of [1440, 1280, 768, 360]) {
+                    await page.setViewportSize({ width, height: 800 });
+                    await page.waitForTimeout(150); // the charts follow
+                    const extra = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+                    if (extra > 0) wide.push(`${path} at ${width}: ${extra} px`);
+                }
+            }
+            expect(wide).toEqual([]);
+        });
+    }
+
+    test('the API documentation opens from the site, and tries the public address', async ({ page }) => {
+        const problems = [];
+        page.on('pageerror', e => problems.push(e.message));
+        page.on('console', m => { if (m.type() === 'error') problems.push(m.text()); });
+        // Leaving the site cancels the pages it was loading ahead (_rsc).
+        page.on('requestfailed', r => { if (!r.url().includes('_rsc=')) problems.push(r.url()); });
+        await open(page, 'fr/a-propos/');
+        await page.getByRole('link', { name: "Documentation de l'API" }).click();
+        await expect(page).toHaveURL(new RegExp(`${BASE}/api/docs$`));
+        await expect(page.locator('.opblock').first()).toBeVisible({ timeout: 20000 }); // Swagger UI comes from its CDN
+        expect(problems).toEqual([]);
+
+        const route = page.locator('.opblock', { hasText: '/api/domaines' }).first();
+        await route.click();
+        await route.getByRole('button', { name: 'Try it out' }).click();
+        const call = page.waitForResponse(r => r.url().endsWith('/api/domaines'));
+        await route.getByRole('button', { name: 'Execute', exact: true }).click();
+        const answer = await call;
+        expect(new URL(answer.url()).pathname).toBe(`${BASE}/api/domaines`);
+        expect(answer.status()).toBe(200);
+    });
+
+    test('the old addresses of the API documentation still lead to it', async ({ request }) => {
+        for (const [path, to] of [['docs', 'docs'], ['redoc', 'docs'], ['openapi.json', 'openapi.json']]) {
+            const answer = await request.get(`${BASE}/${path}`);
+            expect(answer.status(), path).toBe(200);
+            expect(new URL(answer.url()).pathname, path).toBe(`${BASE}/api/${to}`);
         }
     });
 
@@ -243,6 +286,25 @@ test.describe('explorer', () => {
     });
 });
 
+test('the paragraphs of a lesson stay apart', async ({ page }) => {
+    await open(page, 'fr/apprendre-sql/');
+    await expect(page.locator('.learn-theory').first()).toHaveCSS('white-space', 'pre-line');
+});
+
+for (const path of ['sql-lab/', 'defis/?defi=1', 'apprendre-sql/']) {
+    test(`Ctrl+Enter sends what the editor holds, however fast it comes, on ${path}`, async ({ page }) => {
+        await open(page, `fr/${path}`);
+        await expect(page.locator('.monaco-editor').first()).toBeVisible({ timeout: 20000 });
+        const sent = page.waitForRequest(r => r.method() === 'POST' && r.url().includes('/api/sql/'));
+        await page.evaluate(() => {
+            const [editor] = window.monaco.editor.getEditors();
+            editor.setValue('SELECT 42');
+            editor.trigger('test', editor.getAction('execute-query').id);
+        });
+        expect((await sent).postDataJSON().sql).toBe('SELECT 42');
+    });
+}
+
 test.describe('challenges', () => {
     test('shows the query of the solution, before any answer @phone', async ({ page }) => {
         await open(page, 'fr/defis/');
@@ -252,6 +314,19 @@ test.describe('challenges', () => {
         await expect(page.locator('.solution-sql')).toHaveText('SELECT id, nom\nFROM academie\nORDER BY nom');
         await page.goBack();
         await expect(page.getByRole('button', { name: /Lister les académies/ })).toBeVisible();
+    });
+
+    test('says why an answer that counts the totals twice is refused', async ({ page, request }) => {
+        const { sql } = await (await request.get(`${BASE}/api/sql/challenges/7/solution`)).json();
+        await open(page, 'fr/defis/?defi=7');
+        const editor = page.locator('.monaco-editor');
+        await expect(editor).toBeVisible({ timeout: 20000 });
+        await editor.click();
+        await page.keyboard.press('ControlOrMeta+A');
+        await page.keyboard.insertText(sql.replace(' AND s.est_total = 0', ''));
+        await page.keyboard.press('ControlOrMeta+Enter');
+        await expect(page.getByText('Résultat incorrect')).toBeVisible();
+        await expect(page.getByText('Écartez les totaux avec est_total = 0.')).toBeVisible();
     });
 
     test('keeps the progress in the browser, until it is erased', async ({ page }) => {

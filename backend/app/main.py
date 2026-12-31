@@ -2,11 +2,12 @@
 ProDataViz — FastAPI Application
 
 API pour l'analyse de l'insertion professionnelle des diplômés de Master.
-Données : data.gouv.fr (19 600+ enregistrements, 2010-2020)
+Données : data.gouv.fr (2010-2020)
 """
 import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.docs import get_swagger_ui_html
 
 from .routers import academies, statistiques, analytics, sql_lab
 
@@ -19,6 +20,7 @@ app = FastAPI(
     version="1.0.0",
     docs_url="/docs",
     redoc_url="/redoc",
+    servers=[{"url": ".."}],
 )
 
 # CORS — allow frontend (dev + production)
@@ -44,12 +46,24 @@ app.include_router(analytics.router)
 app.include_router(sql_lab.router)
 
 
+# The public address sends only /api/* here, and removes its own prefix without saying which: the page and its
+# description are under /api/, and name each other, and the API ("servers" above), by relative addresses.
+@app.get("/api/openapi.json", include_in_schema=False)
+def openapi():
+    return app.openapi()
+
+
+@app.get("/api/docs", include_in_schema=False)
+def docs():
+    return get_swagger_ui_html(openapi_url="openapi.json", title=app.title, swagger_favicon_url="data:,")
+
+
 @app.get("/", tags=["Health"])
 def root():
     return {
         "name": "ProDataViz API",
         "version": "1.0.0",
-        "docs": "/docs",
+        "docs": "/api/docs",
         "endpoints": {
             "academies": "/api/academies",
             "etablissements": "/api/etablissements",
