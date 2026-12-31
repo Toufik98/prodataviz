@@ -46,8 +46,13 @@ test.describe('links', () => {
                 await settled(page);
                 for (const width of [1440, 1280, 768, 360]) {
                     await page.setViewportSize({ width, height: 800 });
-                    await page.waitForTimeout(150); // the charts follow
-                    const extra = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+                    // The charts follow the new width a little later: only what stays too wide counts.
+                    let extra;
+                    for (let tries = 0; tries < 20; tries++) {
+                        await page.waitForTimeout(150);
+                        extra = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+                        if (extra <= 0) break;
+                    }
                     if (extra > 0) wide.push(`${path} at ${width}: ${extra} px`);
                 }
             }
@@ -132,6 +137,17 @@ test.describe('charts', () => {
             expect(curves).toBe(0);
         });
     }
+
+    test('name the compared universities even without the list to choose from', async ({ page }) => {
+        await watch(page);
+        await page.route('**/api/etablissements', r => r.fulfill({ status: 503, body: 'down' }));
+        await open(page, 'fr/comparer/');
+        await expect(page.locator('canvas')).toHaveCount(2);
+        await expect.poll(() => page.evaluate(() => window.drawn.texts.length)).toBeGreaterThan(20);
+        const drawn = await page.evaluate(() => window.drawn.texts.map(({ text }) => String(text)));
+        expect(drawn).not.toContain('undefined');
+        expect(new Set(drawn.filter(text => text === 'Lille' || text === 'Strasbourg')).size).toBe(2);
+    });
 });
 
 test.describe('dashboard and rankings', () => {

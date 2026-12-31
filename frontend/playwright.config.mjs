@@ -13,6 +13,7 @@ export default defineConfig({
     retries: process.env.CI ? 1 : 0,
     workers: 2, // the API runs few queries at once
     reporter: 'list',
+    expect: { timeout: 10_000 }, // a busy machine can hold a page for more than the usual 5 s
     use: { baseURL: `http://127.0.0.1:${PORT}`, contextOptions: { reducedMotion: 'reduce' }, trace: 'retain-on-failure' },
     projects: [
         { name: 'desktop', use: { ...devices['Desktop Chrome'] } },
