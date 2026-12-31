@@ -1,14 +1,12 @@
 services:
   backend:
     build:
-      context: ./backend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: backend/Dockerfile
     container_name: prodataviz-backend
     restart: unless-stopped
     environment:
       - CORS_ORIGINS=${CORS_ORIGINS:-}
-    volumes:
-      - ./data:/data
     ports:
       - "8000:8000"
     healthcheck:
