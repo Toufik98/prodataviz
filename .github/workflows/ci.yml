@@ -30,7 +30,7 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v4
-      - run: pip install ".[test]"
+      - run: pip install --require-hashes -r requirements-dev.txt
       - run: python -m pytest
 
   # ---- Images: built, tried in a browser, then published as they were tried ----
