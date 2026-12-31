@@ -23,7 +23,11 @@ COPY --from=builder /usr/local/bin/uvicorn /usr/local/bin/uvicorn
 COPY --from=builder /data/prodataviz.db /data/prodataviz.db
 COPY backend/app/ ./app/
 
+# The image has no compiled modules and runs read-only: without this, each SQL query would compile them again.
+RUN python -I -S -c "import json, math, os, resource, sqlite3, sys, time"
+
 USER nobody
 EXPOSE 8000
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
+# One worker: app/sandbox.py counts the running SQL queries in memory. They run in processes of their own.
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

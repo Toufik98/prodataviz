@@ -4,6 +4,7 @@ This script is used to clean the store data in mysqldb.
 """
 
 # Import modules
+import os
 import pandas as pd
 import mysql.connector
 from tqdm import tqdm
@@ -12,7 +13,7 @@ from tqdm import tqdm
 mydb = mysql.connector.connect(
   host="localhost",
   user="root",
-  passwd="SadikaSydney99",
+  passwd=os.environ["MYSQL_PASSWORD"],
   database="insertion_pro",
   auth_plugin='mysql_native_password'
 )
