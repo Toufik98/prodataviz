@@ -40,7 +40,7 @@ La plupart des cours de SQL utilisent des données inventées. **ProDataViz** ut
 <td width="50%">
 
 ### 📊 Suite Analytique
-- **Dashboard** — Le salaire national publié par le ministère, à côté de la moyenne simple des universités et de sa couverture
+- **Tableau de bord** — Le salaire national publié par le ministère, à côté de la moyenne simple des universités et de sa couverture
 - **Explorateur** — Toutes les lignes, avec filtres, tri, export CSV et adresses à partager
 - **Classements** — Universités et disciplines par salaire et par taux d'insertion, pour une enquête à la fois
 - **Comparer** — Jusqu'à 5 universités sur la même enquête ; une valeur absente est dite, jamais tracée à 0
@@ -50,7 +50,7 @@ La plupart des cours de SQL utilisent des données inventées. **ProDataViz** ut
 
 ### 🎓 Apprentissage SQL
 - **Apprendre SQL** — 10 leçons interactives du SELECT aux fonctions de fenêtrage
-- **SQL Lab** — Éditeur Monaco, navigateur de schéma, plans EXPLAIN, score de complexité
+- **Atelier SQL** — Éditeur Monaco, navigateur de schéma, plans EXPLAIN, score de complexité
 - **20 Défis** — Exercices progressifs gamifiés avec correction automatique et visualisations
 
 </td>
@@ -61,9 +61,9 @@ La plupart des cours de SQL utilisent des données inventées. **ProDataViz** ut
 
 ## 🖥️ Captures d'écran
 
-| Dashboard | Comparer | Défis |
+| Tableau de bord | Comparer | Défis |
 |:---------:|:--------:|:-----:|
-| ![Dashboard : volumes, salaire national par année et dix salaires les plus élevés](docs/images/dashboard-fr.webp) | ![Comparer : trois universités sur l'enquête 2018, dont deux sans donnée publiée](docs/images/compare-fr.webp) | ![Défi 1 et sa requête de référence](docs/images/challenge-fr.webp) |
+| ![Tableau de bord : volumes, salaire national par année et dix salaires les plus élevés](docs/images/dashboard-fr.webp) | ![Comparer : Lille, Bordeaux et Lorraine en informatique, enquête 2018, avec la valeur nationale](docs/images/compare-fr.webp) | ![Défi 1 et sa requête de référence](docs/images/challenge-fr.webp) |
 
 ---
 
@@ -80,7 +80,7 @@ prodataviz/
 │   └── scripts/seed.py      # Pipeline ETL CSV → SQLite
 ├── frontend/                # Next.js 16 (App Router)
 │   ├── app/[locale]/        # Pages i18n (fr / en)
-│   │   ├── page.js          # Dashboard
+│   │   ├── page.js          # Tableau de bord
 │   │   ├── explorer/        # Explorateur de données
 │   │   ├── classements/     # Classements
 │   │   ├── comparer/        # Comparateur d'universités
@@ -97,7 +97,7 @@ prodataviz/
 └── start.sh                 # Installe, construit la base, lance les deux serveurs
 ```
 
-### Stack Technique
+### Outils techniques
 
 | Couche | Technologie | Rôle |
 |--------|------------|------|
@@ -214,7 +214,7 @@ Correction automatique, indices, et requête de référence à la demande. La pr
 - ⭐⭐⭐ **Avancé (11–15)** — `RANK()`, `LAG()`, `ROW_NUMBER()`, CTE, requêtes complexes
 - 📊 **Visualisation (16–20)** — Défis produisant des graphiques **Bar, Line, Doughnut et Multi-line**
 
-### SQL Lab
+### Atelier SQL
 
 Un atelier SQL complet :
 

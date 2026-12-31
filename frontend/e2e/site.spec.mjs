@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
-import { comparisonSeries, universityNames } from '../lib/survey.js';
+import { comparisonSeries, universityNames, wrapLabel } from '../lib/survey.mjs';
 
 const BASE = '/projects/prodataviz';
 const PAGES = ['', 'explorer/', 'classements/', 'comparer/', 'apprendre-sql/', 'sql-lab/', 'defis/', 'schema/', 'a-propos/'];
@@ -15,7 +15,7 @@ test.describe('links', () => {
     for (const locale of ['fr', 'en']) {
         test(`every page opens in ${locale}, without an error or a sideways scroll @phone`, async ({ page }) => {
             test.slow();
-            const problems = [];
+            const problems = [], titles = new Set();
             page.on('pageerror', e => problems.push(e.message));
             page.on('response', r => { if (r.status() >= 400 && r.url().includes(BASE)) problems.push(`${r.status()} ${r.url()}`); });
             for (const path of PAGES) {
@@ -23,6 +23,8 @@ test.describe('links', () => {
                 expect(answer.status(), path).toBe(200);
                 await expect(page.locator('h1')).toHaveCount(1);
                 await expect(page.locator('html')).toHaveAttribute('lang', locale);
+                titles.add(await page.title());
+                if (locale === 'fr') await expect(page.locator('body')).not.toContainText(/dashboard|sql lab|ctrl\+enter|stack|insertion masters|\bERD\b/i);
                 await settled(page);
                 await expect(page.locator('.load-error')).toHaveCount(0);
                 expect(await page.locator('.sidebar-logo img').evaluate(async img => { await img.decode(); return img.naturalWidth; }), path).toBeGreaterThan(0);
@@ -30,6 +32,8 @@ test.describe('links', () => {
                 expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), path).toBeLessThanOrEqual(0);
             }
             expect(problems).toEqual([]);
+            expect([...titles]).toHaveLength(PAGES.length);
+            expect([...titles][0]).toBe(`ProDataViz — ${locale === 'fr' ? 'Tableau de bord' : 'Dashboard'}`);
         });
     }
 
@@ -95,6 +99,39 @@ test.describe('links', () => {
         await expect(page).toHaveURL(/\/en\/classements\/$/);
         if (small) await expect(page.getByRole('link', { name: 'Rankings' })).toBeHidden();
     });
+});
+
+test.describe('charts', () => {
+    // What is drawn on the canvases: the texts with their place, and the curves.
+    const watch = page => page.addInitScript(() => {
+        window.drawn = { texts: [], curves: 0 };
+        const { fillText } = CanvasRenderingContext2D.prototype;
+        CanvasRenderingContext2D.prototype.fillText = function (text, x, y, ...rest) {
+            const { a, e } = this.getTransform();
+            const width = this.measureText(text).width * a;
+            const left = e + x * a - { left: 0, start: 0, center: width / 2, right: width, end: width }[this.textAlign];
+            window.drawn.texts.push({ text, cut: left < -1 || left + width > this.canvas.width + 1 });
+            return fillText.call(this, text, x, y, ...rest);
+        };
+        for (const type of [CanvasRenderingContext2D, Path2D]) {
+            const { bezierCurveTo } = type.prototype;
+            type.prototype.bezierCurveTo = function (...args) { window.drawn.curves++; return bezierCurveTo.apply(this, args); };
+        }
+    });
+    const LONG_NAMES = 'annee=2014&ids=0900424X,0341088Y,0593279U,0781944P,0381839T';
+
+    for (const path of ['', 'classements/', `comparer/?${LONG_NAMES}`]) {
+        test(`write every name in full, without curves, on ${path || 'the dashboard'} @phone`, async ({ page }) => {
+            await watch(page);
+            await open(page, `fr/${path}`);
+            await settled(page);
+            await expect(page.locator('canvas')).toHaveCount(2);
+            await expect.poll(() => page.evaluate(() => window.drawn.texts.length)).toBeGreaterThan(20);
+            const { texts, curves } = await page.evaluate(() => window.drawn);
+            expect(texts.filter(({ text, cut }) => cut || text.includes('…'))).toEqual([]);
+            expect(curves).toBe(0);
+        });
+    }
 });
 
 test.describe('dashboard and rankings', () => {
@@ -188,8 +225,18 @@ test.describe('comparison', () => {
         await expect(page.getByText('en euros par mois')).toBeVisible();
     });
 
-    test('is chosen with the keyboard and stays in the address', async ({ page }) => {
+    test('starts with three universities that publish everything, until they are removed', async ({ page }) => {
         await open(page, 'fr/comparer/');
+        await expect(page.locator('[data-university]')).toHaveCount(3);
+        await expect(page.locator('[data-university] .absent')).toHaveCount(0);
+        for (const name of ['Lille', 'Aix-Marseille', 'Strasbourg']) await page.getByRole('button', { name: `Retirer ${name}` }).click();
+        await expect(page.getByText('Choisissez au moins 2 universités')).toBeVisible();
+        await page.reload();
+        await expect(page.getByText('Choisissez au moins 2 universités')).toBeVisible();
+    });
+
+    test('is chosen with the keyboard and stays in the address', async ({ page }) => {
+        await open(page, 'fr/comparer/?ids=');
         await expect(page.getByText('Choisissez au moins 2 universités')).toBeVisible();
         for (const name of ['Lorraine', 'Evry']) {
             await page.getByRole('searchbox').fill(name);
@@ -218,6 +265,12 @@ test.describe('comparison', () => {
         ]);
         expect(percentages).toEqual([{ id: 'b', index: 1, values: [90, null, 0, 80, 20] }]);
         expect(salaries).toEqual([null, 2000]);
+    });
+
+    test('writes long names on several lines, whole', () => {
+        expect(wrapLabel('Versailles Saint-Quentin-en-Yvelines', 18)).toEqual(['Versailles Saint-', 'Quentin-en-', 'Yvelines']);
+        expect(wrapLabel('Toulouse 3 - Paul Sabatier', 17)).toEqual(['Toulouse 3 - Paul', 'Sabatier']);
+        expect(wrapLabel('Lille', 17)).toEqual(['Lille']);
     });
 
     test('tells apart two universities with the same name', () => {

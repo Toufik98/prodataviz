@@ -63,7 +63,7 @@ Most SQL courses use made-up data. **ProDataViz** uses the graduate employment s
 
 | Dashboard | Compare | Challenges |
 |:---------:|:-------:|:----------:|
-| ![Dashboard: figures, national salary by year and ten highest salaries](docs/images/dashboard-en.webp) | ![Compare: three universities on the 2018 survey, two without published data](docs/images/compare-en.webp) | ![Challenge 1 with its reference query](docs/images/challenge-en.webp) |
+| ![Dashboard: figures, national salary by year and ten highest salaries](docs/images/dashboard-en.webp) | ![Compare: Lille, Bordeaux and Lorraine in computer science, 2018 survey, with the national value](docs/images/compare-en.webp) | ![Challenge 1 with its reference query](docs/images/challenge-en.webp) |
 
 ---
 

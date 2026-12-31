@@ -6,7 +6,7 @@ import ChartCard from '@/components/ChartCard';
 import SelectField from '@/components/Field';
 import Ranking from '@/components/Ranking';
 import { LoadError } from '@/components/Status';
-import { SITUATIONS, YEARS, apiQuery } from '@/lib/survey';
+import { SITUATIONS, YEARS, apiQuery } from '@/lib/survey.mjs';
 import { useApi } from '@/lib/useApi';
 import { useFormats } from '@/lib/useFormats';
 import { pick, useQueryState } from '@/lib/useQueryState';

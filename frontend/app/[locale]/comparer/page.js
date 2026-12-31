@@ -1,14 +1,15 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Bar, Radar } from 'react-chartjs-2';
+import { Radar } from 'react-chartjs-2';
 import { useTranslations } from 'next-intl';
 import { Banknote, Scale, X } from 'lucide-react';
+import Bars from '@/components/Bars';
 import ChartCard from '@/components/ChartCard';
 import SelectField from '@/components/Field';
 import { LoadError, Loading } from '@/components/Status';
-import { COMPARE_COLORS, LEGEND, TOOLTIP, barOptions, shorten } from '@/lib/charts';
-import { DIPLOMAS, PERCENTAGES, SITUATIONS, YEARS, apiQuery, comparisonSeries, universityNames } from '@/lib/survey';
+import { COMPARE_COLORS, LEGEND, TOOLTIP } from '@/lib/charts';
+import { DIPLOMAS, FIRST_CHOICE, PERCENTAGES, SITUATIONS, YEARS, apiQuery, comparisonSeries, universityNames } from '@/lib/survey.mjs';
 import { useApi } from '@/lib/useApi';
 import { useFormats } from '@/lib/useFormats';
 import { pick, useQueryState } from '@/lib/useQueryState';
@@ -121,22 +122,11 @@ function Charts({ result, names }) {
             <ChartCard icon={<Banknote size={20} />} title={t('chart_salary')}>
                 {() => (bars.every(([, value]) => value === null) ? <p className="empty-note">{t('nothing')}</p> : (
                     <>
-                        <div style={{ height: 50 + bars.length * 52 }}>
-                            <Bar
-                                aria-label={t('chart_salary')}
-                                data={{
-                                    labels: bars.map(([name, value]) => (value === null ? [shorten(name), common('not_published')] : shorten(name))),
-                                    datasets: [{
-                                        label: common('indicators.salaire_net_median'),
-                                        data: bars.map(([, value]) => value),
-                                        backgroundColor: bars.map(([, , color]) => color),
-                                        borderRadius: 8,
-                                        maxBarThickness: 32,
-                                    }],
-                                }}
-                                options={barOptions({ format: euro })}
-                            />
-                        </div>
+                        <Bars
+                            title={t('chart_salary')}
+                            rows={bars.map(([name, value, color]) => ({ texts: value === null ? [name, common('not_published')] : [name], value, color }))}
+                            format={euro}
+                        />
                         <p className="chart-note">{t('axis_missing')}</p>
                     </>
                 ))}
@@ -211,8 +201,9 @@ export default function Comparer() {
     const disciplines = useApi('/api/disciplines');
     const names = useMemo(() => universityNames(universities.data || []), [universities.data]);
 
-    const selected = [...new Set((params.get('ids') || '').split(',').filter(Boolean))].slice(0, MAX);
-    const select = ids => update({ ids: ids.join(',') });
+    const ids = params.get('ids')?.split(',').filter(Boolean) ?? FIRST_CHOICE;
+    const selected = [...new Set(ids)].slice(0, MAX);
+    const select = chosen => update({ ids: chosen });
     const year = pick(params, 'annee', YEARS, YEARS[0]);
     const months = pick(params, 'situation', Object.keys(SITUATIONS), '30');
     const discipline = params.get('discipline') || '';

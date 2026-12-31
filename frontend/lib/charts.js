@@ -49,5 +49,3 @@ export function barOptions({ format, max }) {
         },
     };
 }
-
-export const shorten = (text, max = 20) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);

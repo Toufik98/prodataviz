@@ -47,7 +47,7 @@ function Evolution({ points }) {
     const t = useTranslations('Dashboard');
     const common = useTranslations('Common');
     const { euro, reason } = useFormats();
-    const line = (label, values, style) => ({ label, data: values, cubicInterpolationMode: 'monotone', spanGaps: false, pointRadius: 5, ...style });
+    const line = (label, values, style) => ({ label, data: values, spanGaps: false, pointRadius: 5, ...style });
 
     return (
         <>
@@ -62,7 +62,7 @@ function Evolution({ points }) {
                                 pointBackgroundColor: '#6366f1', pointBorderColor: '#ffffff', pointBorderWidth: 2,
                             }),
                             line(t('simple_mean'), points.map(p => p.moyenne_simple), {
-                                borderColor: '#f59e0b', backgroundColor: '#f59e0b', borderDash: [6, 5], pointRadius: 3,
+                                borderColor: '#f59e0b', backgroundColor: '#f59e0b', borderDash: [6, 5], pointRadius: 4,
                             }),
                         ],
                     }}

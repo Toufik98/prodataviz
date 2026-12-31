@@ -27,6 +27,19 @@ export function universityNames(universities) {
     }));
 }
 
+/** A name on lines of `max` letters, cut between words or after a hyphen, never shortened. */
+export function wrapLabel(text, max) {
+    const lines = [];
+    for (const piece of text.match(/ ?(?:[^ -]+-?|-)/g) || []) {
+        if (lines.length && (lines.at(-1) + piece).length <= max) lines[lines.length - 1] += piece;
+        else lines.push(piece.trimStart());
+    }
+    return lines;
+}
+
+/** The first comparison shown: the three universities with the most respondents in 2020, 30 months after the degree. */
+export const FIRST_CHOICE = ['0597065J', '0134009M', '0673021V'];
+
 /**
  * What the comparison charts draw. A missing value stays null: a hole, never a zero.
  * A university without any percentage has no polygon at all.

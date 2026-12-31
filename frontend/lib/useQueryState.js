@@ -10,7 +10,8 @@ export function useQueryState() {
     const update = useCallback((changes) => {
         const next = new URLSearchParams(window.location.search);
         for (const [name, value] of Object.entries(changes)) {
-            if (value === '' || value == null) next.delete(name);
+            if (Array.isArray(value)) next.set(name, value.join(',')); // empty too: nothing chosen, on purpose
+            else if (value === '' || value == null) next.delete(name);
             else next.set(name, value);
         }
         const query = next.toString();

@@ -1,9 +1,9 @@
 'use client';
 
-import { Bar } from 'react-chartjs-2';
 import { useTranslations } from 'next-intl';
-import { COLORS, barOptions, shorten } from '@/lib/charts';
+import { COLORS } from '@/lib/charts';
 import { useFormats } from '@/lib/useFormats';
+import Bars from './Bars';
 import { ValuesTable } from './ChartCard';
 
 /** One answer of /analytics/classement: its scope, its bars and its values. */
@@ -25,18 +25,12 @@ export default function Ranking({ data, title }) {
             </p>
             {rows.length === 0 ? <p className="empty-note">{t('empty')}</p> : (
                 <>
-                    <div style={{ height: 40 + rows.length * (oneDiscipline ? 30 : 42) }}>
-                        <Bar
-                            aria-label={title}
-                            data={{
-                                labels: rows.map(r => (oneDiscipline
-                                    ? shorten(r.etablissement)
-                                    : [shorten(r.etablissement), shorten(r.discipline)])),
-                                datasets: [{ label: title, data: rows.map(r => r.valeur), backgroundColor: COLORS, borderRadius: 8, borderSkipped: false }],
-                            }}
-                            options={barOptions({ format: show, max: indicateur === 'salaire_net_median' ? undefined : 100 })}
-                        />
-                    </div>
+                    <Bars
+                        title={title}
+                        rows={rows.map(r => ({ texts: oneDiscipline ? [r.etablissement] : [r.etablissement, r.discipline], value: r.valeur, color: COLORS[0] }))}
+                        format={show}
+                        max={indicateur === 'salaire_net_median' ? undefined : 100}
+                    />
                     <ValuesTable
                         caption={title}
                         columns={[

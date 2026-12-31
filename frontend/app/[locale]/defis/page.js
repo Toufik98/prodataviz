@@ -38,7 +38,7 @@ function ResultChart({ vizType, vizConfig, rows }) {
             <Bar
                 data={{
                     labels: rows.map(r => r[xKey]),
-                    datasets: [{ label: chartLabel, data: rows.map(r => r[yKey]), backgroundColor: COLORS, borderRadius: 8, borderSkipped: false }],
+                    datasets: [{ label: chartLabel, data: rows.map(r => r[yKey]), backgroundColor: COLORS[0], borderRadius: 8, borderSkipped: false }],
                 }}
                 options={baseChartOpts}
             />
@@ -50,7 +50,7 @@ function ResultChart({ vizType, vizConfig, rows }) {
             <Bar
                 data={{
                     labels: rows.map(r => r[cfg.y]),
-                    datasets: [{ label: chartLabel, data: rows.map(r => r[cfg.x]), backgroundColor: COLORS, borderRadius: 8, borderSkipped: false }],
+                    datasets: [{ label: chartLabel, data: rows.map(r => r[cfg.x]), backgroundColor: COLORS[0], borderRadius: 8, borderSkipped: false }],
                 }}
                 options={{ ...baseChartOpts, indexAxis: 'y', scales: { ...baseChartOpts.scales, y: { ...baseChartOpts.scales.y, ticks: { ...baseChartOpts.scales.y.ticks, font: { size: 11 } }, grid: { display: false } } } }}
             />
@@ -65,7 +65,7 @@ function ResultChart({ vizType, vizConfig, rows }) {
                     datasets: [{
                         label: chartLabel, data: rows.map(r => r[yKey]),
                         borderColor: '#6366f1', backgroundColor: 'rgba(99, 102, 241, 0.15)',
-                        fill: true, tension: 0.4, pointRadius: 5,
+                        fill: true, pointRadius: 5,
                         pointBackgroundColor: '#6366f1', pointBorderColor: '#fff', pointBorderWidth: 2,
                     }],
                 }}
@@ -85,7 +85,7 @@ function ResultChart({ vizType, vizConfig, rows }) {
                         label: k, data: rows.map(r => r[k]),
                         borderColor: lineColors[i % lineColors.length],
                         backgroundColor: `${lineColors[i % lineColors.length]}20`,
-                        fill: false, tension: 0.4, pointRadius: 4,
+                        fill: false, pointRadius: 4,
                         pointBackgroundColor: lineColors[i % lineColors.length],
                         pointBorderColor: '#fff', pointBorderWidth: 2,
                     })),

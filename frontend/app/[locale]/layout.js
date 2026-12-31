@@ -7,6 +7,7 @@ import '../globals.css';
 import Sidebar from '@/components/Sidebar';
 import SidebarNavItem from '@/components/SidebarNavItem';
 import LanguageSwitcher from '@/components/LanguageSwitcher';
+import { pageMetadata } from '@/lib/pageMetadata';
 
 import {
     LayoutDashboard,
@@ -20,14 +21,7 @@ import {
     TableProperties
 } from 'lucide-react';
 
-export async function generateMetadata({ params }) {
-    const { locale } = await params;
-    const t = await getTranslations({ locale, namespace: 'Dashboard' });
-    return {
-        title: `ProDataViz — ${t('title')}`,
-        description: t('subtitle')
-    };
-}
+export const generateMetadata = pageMetadata('Dashboard');
 
 export default async function LocaleLayout({ children, params }) {
     const { locale } = await params;

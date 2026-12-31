@@ -6,7 +6,7 @@ import { ArrowDown, ArrowUp, Download, RotateCcw, Search } from 'lucide-react';
 import SelectField from '@/components/Field';
 import { LoadError, Loading } from '@/components/Status';
 import { API_BASE } from '@/lib/api';
-import { SITUATIONS, YEARS, apiQuery, universityNames } from '@/lib/survey';
+import { SITUATIONS, YEARS, apiQuery, universityNames } from '@/lib/survey.mjs';
 import { useApi } from '@/lib/useApi';
 import { useFormats } from '@/lib/useFormats';
 import { pick, useQueryState } from '@/lib/useQueryState';

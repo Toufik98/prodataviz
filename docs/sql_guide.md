@@ -1,6 +1,6 @@
 # ProDataViz — SQL Learning Guide & Challenges
 
-> 🇫🇷 [Version française ci-dessous](#-prodataviz--guide-des-requêtes-pédagogiques-sql-lab)
+> 🇫🇷 [Version française ci-dessous](#-prodataviz--guide-des-requêtes-pédagogiques-atelier-sql)
 
 This file contains 15 exercises. They are not the 20 challenges of the site, whose solutions are shown on their own page. Averages and sums leave the totals aside (`est_total = 0`). These queries were carefully selected to cover the full spectrum of SQL data analysis skills, from basic exploration to advanced window functions.
 
@@ -288,11 +288,11 @@ ORDER BY categorie_femmes;
 ---
 ---
 
-# 🇫🇷 ProDataViz — Guide des requêtes pédagogiques (SQL Lab)
+# 🇫🇷 ProDataViz — Guide des requêtes pédagogiques (Atelier SQL)
 
 Ce fichier regroupe 15 exercices. Ce ne sont pas les 20 défis du site, dont les solutions s'affichent sur leur page. Les moyennes et les sommes écartent les totaux (`est_total = 0`). Ces requêtes ont été soigneusement sélectionnées pour couvrir l'éventail complet des compétences requises en analyse de données SQL, de l'exploration de base au partitionnement avancé.
 
-L'objectif de ce module est de permettre aux étudiants d'utiliser le `SQL Lab` intégré pour s'entrainer en direct. Le correcteur heuristique valide :
+L'objectif de ce module est de permettre aux étudiants d'utiliser l'`Atelier SQL` intégré pour s'entrainer en direct. Le correcteur heuristique valide :
 1. Les **colonnes retournées**
 2. Le **nombre de lignes exact** (lignes générées dynamiquement lors du correctif caché)
 3. La **complexité algorithmique** (index traversés, plan d'exécution `EXPLAIN QUERY PLAN`).
