@@ -93,22 +93,22 @@ const LESSONS = [
         icon: '4',
         title: { fr: 'Fonctions d\'agregation', en: 'Aggregate Functions' },
         concepts: {
-            fr: ['COUNT(*) compte le nombre de lignes', 'AVG() calcule la moyenne, SUM() la somme', 'MAX() et MIN() trouvent les extremes', 'ROUND() arrondit un nombre decimal'],
-            en: ['COUNT(*) counts the number of rows', 'AVG() calculates the mean, SUM() the sum', 'MAX() and MIN() find the extremes', 'ROUND() rounds a decimal number'],
+            fr: ['COUNT(*) compte le nombre de lignes', 'AVG() calcule la moyenne, SUM() la somme', 'MAX() et MIN() trouvent les extremes', 'ROUND() arrondit un nombre decimal', 'est_total = 0 écarte les totaux déjà comptés'],
+            en: ['COUNT(*) counts the number of rows', 'AVG() calculates the mean, SUM() the sum', 'MAX() and MIN() find the extremes', 'ROUND() rounds a decimal number', 'est_total = 0 leaves out totals already counted'],
         },
         theory: {
-            fr: 'Les fonctions d\'agregation calculent une valeur a partir de plusieurs lignes. Elles sont souvent utilisees avec GROUP BY (lecon 5). Sans GROUP BY, elles s\'appliquent a toute la table.',
-            en: 'Aggregate functions compute a value from multiple rows. They are often used with GROUP BY (lesson 5). Without GROUP BY, they apply to the entire table.',
+            fr: 'Les fonctions d\'agregation calculent une valeur a partir de plusieurs lignes. Elles sont souvent utilisees avec GROUP BY (lecon 5). Sans GROUP BY, elles s\'appliquent a toute la table.\n\nAttention aux totaux déjà comptés : certaines lignes sont la somme d\'autres lignes. En 2018, à 30 mois, additionner toutes les réponses nationales des masters LMD donne 61 472. Il n\'y en a que 32 147 : les totaux de domaine (« Ensemble sciences… ») s\'ajoutent à leurs propres disciplines. Ces lignes portent est_total = 1 ; gardez est_total = 0 avant une somme, une moyenne ou un comptage.',
+            en: 'Aggregate functions compute a value from multiple rows. They are often used with GROUP BY (lesson 5). Without GROUP BY, they apply to the entire table.\n\nBeware of totals already counted: some rows are the sum of other rows. In 2018, at 30 months, adding up all the national responses for LMD masters gives 61,472. There are only 32,147: the domain totals ("Ensemble sciences…") are added to their own disciplines. These rows have est_total = 1; keep est_total = 0 before a sum, an average or a count.',
         },
         syntax: "SELECT COUNT(*) AS total,\n       ROUND(AVG(column), 2) AS moyenne,\n       MAX(column) AS maximum\nFROM table_name\nWHERE condition;",
         example: {
-            description: { fr: 'Statistiques globales sur les salaires', en: 'Global salary statistics' },
-            query: "SELECT\n  COUNT(*) AS nb_observations,\n  ROUND(AVG(salaire_net_median)) AS salaire_moyen,\n  MAX(salaire_net_median) AS salaire_max,\n  MIN(salaire_net_median) AS salaire_min\nFROM statistique\nWHERE salaire_net_median IS NOT NULL;",
+            description: { fr: 'Statistiques globales sur les salaires, hors totaux de domaine (toutes enquêtes, 18 et 30 mois)', en: 'Global salary statistics, excluding domain totals (all surveys, 18 and 30 months)' },
+            query: "SELECT\n  COUNT(*) AS nb_observations,\n  ROUND(AVG(salaire_net_median)) AS salaire_moyen,\n  MAX(salaire_net_median) AS salaire_max,\n  MIN(salaire_net_median) AS salaire_min\nFROM statistique\nWHERE salaire_net_median IS NOT NULL\n  AND est_total = 0;",
         },
         practice: {
-            prompt: { fr: 'Comptez le nombre de statistiques avec un taux d\'insertion superieur a 90%. Nommez la colonne "nb".', en: 'Count the number of statistics with a placement rate above 90%. Name the column "nb".' },
-            hint: { fr: 'WHERE taux_insertion > 90, COUNT(*) AS nb', en: 'WHERE taux_insertion > 90, COUNT(*) AS nb' },
-            solution: "SELECT COUNT(*) AS nb FROM statistique WHERE taux_insertion > 90;",
+            prompt: { fr: 'Comptez le nombre de statistiques avec un taux d\'insertion superieur a 90%, hors totaux de domaine. Nommez la colonne "nb".', en: 'Count the number of statistics with a placement rate above 90%, excluding domain totals. Name the column "nb".' },
+            hint: { fr: 'WHERE taux_insertion > 90 AND est_total = 0, COUNT(*) AS nb', en: 'WHERE taux_insertion > 90 AND est_total = 0, COUNT(*) AS nb' },
+            solution: "SELECT COUNT(*) AS nb FROM statistique WHERE taux_insertion > 90 AND est_total = 0;",
             startSql: "SELECT COUNT(*) AS nb\nFROM statistique\nWHERE ",
         },
     },
@@ -126,8 +126,8 @@ const LESSONS = [
         },
         syntax: "SELECT category, COUNT(*) AS nb,\n       AVG(value) AS moyenne\nFROM table_name\nGROUP BY category\nORDER BY moyenne DESC;",
         example: {
-            description: { fr: 'Salaire moyen par discipline (top 5)', en: 'Average salary per discipline (top 5)' },
-            query: "SELECT code_discipline,\n       COUNT(*) AS nb,\n       ROUND(AVG(salaire_net_median)) AS salaire_moyen\nFROM statistique\nWHERE salaire_net_median IS NOT NULL\nGROUP BY code_discipline\nORDER BY salaire_moyen DESC\nLIMIT 5;",
+            description: { fr: 'Salaire moyen par discipline, hors totaux de domaine (top 5, 18 et 30 mois)', en: 'Average salary per discipline, excluding domain totals (top 5, 18 and 30 months)' },
+            query: "SELECT code_discipline,\n       COUNT(*) AS nb,\n       ROUND(AVG(salaire_net_median)) AS salaire_moyen\nFROM statistique\nWHERE salaire_net_median IS NOT NULL\n  AND est_total = 0\nGROUP BY code_discipline\nORDER BY salaire_moyen DESC\nLIMIT 5;",
         },
         practice: {
             prompt: { fr: 'Comptez le nombre d\'universites par academie. Affichez id_academie et le nombre (nb). Triez par nombre decroissant.', en: 'Count the number of universities per academy. Display id_academie and the count (nb). Sort by descending count.' },
@@ -150,8 +150,8 @@ const LESSONS = [
         },
         syntax: "SELECT category, COUNT(*) AS nb\nFROM table_name\nWHERE individual_condition\nGROUP BY category\nHAVING COUNT(*) > threshold;",
         example: {
-            description: { fr: 'Disciplines avec plus de 200 observations et bon taux d\'insertion', en: 'Disciplines with more than 200 observations and good placement rate' },
-            query: "SELECT code_discipline,\n       COUNT(*) AS nb,\n       ROUND(AVG(taux_insertion), 1) AS taux_moyen\nFROM statistique\nWHERE taux_insertion IS NOT NULL\nGROUP BY code_discipline\nHAVING COUNT(*) > 200\nORDER BY taux_moyen DESC;",
+            description: { fr: 'Disciplines avec plus de 200 observations et leur taux d\'insertion moyen, hors totaux de domaine (18 et 30 mois)', en: 'Disciplines with more than 200 observations and their average placement rate, excluding domain totals (18 and 30 months)' },
+            query: "SELECT code_discipline,\n       COUNT(*) AS nb,\n       ROUND(AVG(taux_insertion), 1) AS taux_moyen\nFROM statistique\nWHERE taux_insertion IS NOT NULL\n  AND est_total = 0\nGROUP BY code_discipline\nHAVING COUNT(*) > 200\nORDER BY taux_moyen DESC;",
         },
         practice: {
             prompt: { fr: 'Trouvez les academies ayant plus de 5 universites. Affichez id_academie et le nombre (nb), tries par nombre decroissant.', en: 'Find academies with more than 5 universities. Display id_academie and the count (nb), sorted by descending count.' },
@@ -198,8 +198,8 @@ const LESSONS = [
         },
         syntax: "SELECT e.nom, d.nom, q.annee, s.salaire_net_median\nFROM statistique s\nJOIN etablissement e ON s.id_etablissement = e.id\nJOIN discipline d ON s.code_discipline = d.code\nJOIN enquete q ON s.id_enquete = q.id;",
         example: {
-            description: { fr: 'Top 5 salaires avec universite et discipline', en: 'Top 5 salaries with university and discipline' },
-            query: "SELECT e.nom AS universite,\n       d.nom AS discipline,\n       s.salaire_net_median\nFROM statistique s\nJOIN etablissement e ON s.id_etablissement = e.id\nJOIN discipline d ON s.code_discipline = d.code\nWHERE s.salaire_net_median IS NOT NULL\nORDER BY s.salaire_net_median DESC\nLIMIT 5;",
+            description: { fr: 'Top 5 salaires avec universite, discipline et annee, à 30 mois et hors totaux de domaine', en: 'Top 5 salaries with university, discipline and year, at 30 months and excluding domain totals' },
+            query: "SELECT e.nom AS universite,\n       d.nom AS discipline,\n       q.annee,\n       s.salaire_net_median\nFROM statistique s\nJOIN etablissement e ON s.id_etablissement = e.id\nJOIN discipline d ON s.code_discipline = d.code\nJOIN enquete q ON s.id_enquete = q.id\nWHERE s.salaire_net_median IS NOT NULL\n  AND q.situation = '30 mois après le diplôme'\n  AND s.est_total = 0\nORDER BY s.salaire_net_median DESC\nLIMIT 5;",
         },
         practice: {
             prompt: { fr: 'Affichez universite, discipline et annee pour l\'Informatique (disc16) en 2020. Limitez a 10 resultats.', en: 'Display university, discipline and year for Computer Science (disc16) in 2020. Limit to 10 results.' },
@@ -217,19 +217,19 @@ const LESSONS = [
             en: ['A subquery is a SELECT nested inside another', 'Scalar: returns a single value (in WHERE or HAVING)', 'Table: returns a set (in FROM or IN)'],
         },
         theory: {
-            fr: 'Les sous-requetes permettent de comparer des valeurs a des statistiques calculees dynamiquement. Par exemple : "les universites dont le salaire est superieur a la moyenne nationale" necessite une sous-requete pour calculer cette moyenne.',
-            en: 'Subqueries allow comparing values to dynamically calculated statistics. For example: "universities whose salary is above the national average" requires a subquery to calculate that average.',
+            fr: 'Les sous-requetes permettent de comparer des valeurs a des statistiques calculees dynamiquement. Par exemple : "les universites dont le salaire dépasse la valeur nationale" necessite une sous-requete pour lire cette valeur. La valeur nationale publiée est dans donnees_nationales : la moyenne des universites ne la remplace pas.',
+            en: 'Subqueries allow comparing values to dynamically calculated statistics. For example: "universities whose salary is above the national value" requires a subquery to read that value. The published national value is in donnees_nationales: the average of the universities does not replace it.',
         },
         syntax: "SELECT column1\nFROM table_name\nWHERE column2 > (\n    SELECT AVG(column2)\n    FROM table_name\n);",
         example: {
-            description: { fr: 'Universites au-dessus du salaire moyen national (Informatique)', en: 'Universities above the national average salary (Computer Science)' },
-            query: "SELECT e.nom, s.salaire_net_median\nFROM statistique s\nJOIN etablissement e ON s.id_etablissement = e.id\nWHERE s.salaire_net_median > (\n    SELECT AVG(salaire_net_median)\n    FROM statistique\n    WHERE salaire_net_median IS NOT NULL\n)\nAND s.code_discipline = 'disc16'\nORDER BY s.salaire_net_median DESC\nLIMIT 10;",
+            description: { fr: 'Universites au-dessus de la valeur nationale publiée (Informatique, 2020, 30 mois)', en: 'Universities above the published national value (Computer Science, 2020, 30 months)' },
+            query: "SELECT e.nom, s.salaire_net_median\nFROM statistique s\nJOIN etablissement e ON s.id_etablissement = e.id\nJOIN enquete q ON s.id_enquete = q.id\nWHERE s.code_discipline = 'disc16'\n  AND q.annee = '2020'\n  AND q.situation = '30 mois après le diplôme'\n  AND s.salaire_net_median > (\n    SELECT n.salaire_net_median\n    FROM donnees_nationales n\n    JOIN enquete q ON n.id_enquete = q.id\n    WHERE n.code_discipline = 'disc16'\n      AND q.annee = '2020'\n      AND q.situation = '30 mois après le diplôme'\n)\nORDER BY s.salaire_net_median DESC;",
         },
         practice: {
-            prompt: { fr: 'Trouvez les disciplines dont le salaire moyen est superieur a la moyenne globale. Affichez "discipline" et "salaire_moyen" (arrondi).', en: 'Find disciplines whose average salary is above the global average. Display "discipline" and "salaire_moyen" (rounded).' },
-            hint: { fr: 'GROUP BY avec HAVING AVG(...) > (SELECT AVG(...) FROM ...)', en: 'GROUP BY with HAVING AVG(...) > (SELECT AVG(...) FROM ...)' },
-            solution: "SELECT d.nom AS discipline, ROUND(AVG(s.salaire_net_median)) AS salaire_moyen FROM statistique s JOIN discipline d ON s.code_discipline = d.code WHERE s.salaire_net_median IS NOT NULL GROUP BY d.code, d.nom HAVING AVG(s.salaire_net_median) > (SELECT AVG(salaire_net_median) FROM statistique WHERE salaire_net_median IS NOT NULL) ORDER BY salaire_moyen DESC;",
-            startSql: "SELECT d.nom AS discipline,\n       ROUND(AVG(s.salaire_net_median)) AS salaire_moyen\nFROM statistique s\nJOIN discipline d ON s.code_discipline = d.code\nWHERE s.salaire_net_median IS NOT NULL\nGROUP BY d.code, d.nom\nHAVING ",
+            prompt: { fr: 'Trouvez les disciplines dont le salaire moyen est superieur a la moyenne de toutes les lignes, à 30 mois et hors totaux de domaine des deux côtés. Affichez "discipline" et "salaire_moyen" (arrondi).', en: 'Find disciplines whose average salary is above the average of all rows, at 30 months and excluding domain totals on both sides. Display "discipline" and "salaire_moyen" (rounded).' },
+            hint: { fr: 'GROUP BY avec HAVING AVG(...) > (SELECT AVG(...) FROM ...). Mettez situation et est_total = 0 dans les deux WHERE', en: 'GROUP BY with HAVING AVG(...) > (SELECT AVG(...) FROM ...). Put situation and est_total = 0 in both WHERE clauses' },
+            solution: "SELECT d.nom AS discipline, ROUND(AVG(s.salaire_net_median)) AS salaire_moyen FROM statistique s JOIN discipline d ON s.code_discipline = d.code JOIN enquete q ON s.id_enquete = q.id WHERE s.salaire_net_median IS NOT NULL AND q.situation = '30 mois après le diplôme' AND s.est_total = 0 GROUP BY d.code, d.nom HAVING AVG(s.salaire_net_median) > (SELECT AVG(s.salaire_net_median) FROM statistique s JOIN enquete q ON s.id_enquete = q.id WHERE s.salaire_net_median IS NOT NULL AND q.situation = '30 mois après le diplôme' AND s.est_total = 0) ORDER BY salaire_moyen DESC;",
+            startSql: "SELECT d.nom AS discipline,\n       ROUND(AVG(s.salaire_net_median)) AS salaire_moyen\nFROM statistique s\nJOIN discipline d ON s.code_discipline = d.code\nJOIN enquete q ON s.id_enquete = q.id\nWHERE s.salaire_net_median IS NOT NULL\n  AND q.situation = '30 mois après le diplôme'\n  AND s.est_total = 0\nGROUP BY d.code, d.nom\nHAVING ",
         },
     },
     {
@@ -246,8 +246,8 @@ const LESSONS = [
         },
         syntax: "SELECT column1,\n       RANK() OVER (ORDER BY column2 DESC) AS rang,\n       LAG(column2) OVER (ORDER BY column3) AS precedent\nFROM table_name;",
         example: {
-            description: { fr: 'Classement des disciplines par salaire moyen avec rang', en: 'Discipline ranking by average salary with rank' },
-            query: "WITH avg_sal AS (\n  SELECT d.nom AS discipline,\n         ROUND(AVG(s.salaire_net_median)) AS salaire_moyen\n  FROM statistique s\n  JOIN discipline d ON s.code_discipline = d.code\n  WHERE s.salaire_net_median IS NOT NULL\n  GROUP BY d.code, d.nom\n)\nSELECT discipline,\n       salaire_moyen,\n       RANK() OVER (ORDER BY salaire_moyen DESC) AS rang\nFROM avg_sal;",
+            description: { fr: 'Classement des disciplines par salaire moyen avec rang, à 30 mois et hors totaux de domaine', en: 'Discipline ranking by average salary with rank, at 30 months and excluding domain totals' },
+            query: "WITH avg_sal AS (\n  SELECT d.nom AS discipline,\n         ROUND(AVG(s.salaire_net_median)) AS salaire_moyen\n  FROM statistique s\n  JOIN discipline d ON s.code_discipline = d.code\n  JOIN enquete q ON s.id_enquete = q.id\n  WHERE s.salaire_net_median IS NOT NULL\n    AND q.situation = '30 mois après le diplôme'\n    AND s.est_total = 0\n  GROUP BY d.code, d.nom\n)\nSELECT discipline,\n       salaire_moyen,\n       RANK() OVER (ORDER BY salaire_moyen DESC) AS rang\nFROM avg_sal;",
         },
         practice: {
             prompt: { fr: 'Classez les academies par nombre d\'universites avec RANK(). Affichez "academie", "nb_universites" et "rang".', en: 'Rank academies by number of universities using RANK(). Display "academie", "nb_universites" and "rang".' },
