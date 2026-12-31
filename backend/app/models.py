@@ -3,10 +3,20 @@ SQLAlchemy ORM models for ProDataViz.
 7 tables normalized to 3NF reflecting the ER diagram.
 """
 from sqlalchemy import (
-    Column, Integer, Text, Float, ForeignKey, UniqueConstraint, Index
+    Boolean, Column, Integer, Text, Float, ForeignKey, UniqueConstraint, Index
 )
 from sqlalchemy.orm import relationship
 from .database import Base
+
+# Remarks of the source → short code. None of them allows a figure to be used without saying so.
+REMARQUES = {
+    "Université dont les résultats sont plus fragiles (taux de réponse inférieur à 50%)": "fragile",
+    "Université ayant participé à l'enquête mais dont l'effectif est trop petit pour que les résultats "
+    "soient jugés exploitables": "effectif_trop_petit",
+    "Université ayant participé à l'enquête mais dont le taux de réponse obtenu est insuffisant pour que "
+    "les résultats soient jugés exploitables": "taux_reponse_insuffisant",
+    "Université n'ayant pas participé à l'enquête": "non_participation",
+}
 
 
 # ──────────────────────────────────────────────
@@ -131,7 +141,7 @@ class Enquete(Base):
 
 class Statistique(Base):
     """
-    Table de faits principale (~17 500 lignes).
+    Table de faits principale (19 242 lignes).
     Chaque ligne = observation pour un (établissement, discipline, enquête).
     PK auto-increment pour des JOINs performants.
     """
@@ -177,6 +187,10 @@ class Statistique(Base):
 
     # Quality flag
     remarque = Column(Text, nullable=True, doc="Flag qualité (nullable)")
+
+    # Never add or average a total with its details
+    est_total = Column(Boolean, nullable=False,
+                       doc="1 si la ligne est le total d'autres lignes de la même enquête")
 
     # Relationships
     etablissement = relationship("Etablissement", back_populates="statistiques")
@@ -230,6 +244,7 @@ class DonneesNationales(Base):
     pct_boursiers = Column(Float, nullable=True)
     taux_emploi = Column(Float, nullable=True)
     taux_emploi_salarie = Column(Float, nullable=True)
+    est_total = Column(Boolean, nullable=False)
 
     # Relationships
     discipline = relationship("Discipline", back_populates="donnees_nationales")

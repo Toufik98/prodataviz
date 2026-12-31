@@ -1,12 +1,65 @@
 """
 CRUD functions for optimized database queries.
+
+Rules kept by every function (docs/api-chiffres.md):
+- a total is never listed, ranked or averaged with its details;
+- one survey at a time: the same graduates answer at 18 and at 30 months;
+- a national value is read in donnees_nationales, a mean is always named as such, with its coverage;
+- a missing value stays None and has a reason, a real 0 stays 0.
 """
-from sqlalchemy import func, text
-from sqlalchemy.orm import Session
+import csv
+import io
+from statistics import mean
+
+from sqlalchemy import and_, exists, func, or_
+from sqlalchemy.orm import Session, aliased
 from .models import (
     Academie, Etablissement, Domaine, Discipline,
-    Enquete, Statistique, DonneesNationales,
+    Enquete, Statistique, DonneesNationales, REMARQUES,
 )
+
+SITUATIONS = ("18 mois après le diplôme", "30 mois après le diplôme")
+SITUATION_PAR_DEFAUT = SITUATIONS[1]
+SOURCE = ("Ministère chargé de l'enseignement supérieur, MESR-SIES, enquête nationale d'insertion professionnelle "
+          "des diplômés de Master, "
+          "https://data.enseignementsup-recherche.gouv.fr/explore/dataset/fr-esr-insertion_professionnelle-master/")
+
+# Indicators compared between universities, then the others the evolution accepts.
+COMPARES = ("taux_insertion", "salaire_net_median", "emplois_cadre", "emplois_stables",
+            "emplois_temps_plein", "emplois_hors_region")
+# The employment rates are first published in 2020. Their denominator includes inactive graduates, the one of
+# the insertion rate does not: they are other series, never the continuation of taux_insertion.
+PREMIERE_ANNEE = {"taux_emploi": "2020", "taux_emploi_salarie": "2020"}
+EVOLUTION = (*COMPARES, "pct_femmes", *PREMIERE_ANNEE)
+
+
+def raison_absence(remarque, nombre_reponses):
+    """Why the empty figures of a row are empty."""
+    raison = REMARQUES.get(remarque)
+    if raison and raison != "fragile":
+        return raison
+    if nombre_reponses == 0:
+        return "aucun_repondant"
+    if nombre_reponses is not None and nombre_reponses < 30:
+        return "moins_de_30_repondants"
+    return "non_publie"
+
+
+def arrondi(indicateur, valeur):
+    return round(valeur, None if indicateur == "salaire_net_median" else 1)
+
+
+def derniere_annee(db):
+    return db.query(func.max(Enquete.annee)).scalar()
+
+
+def diplome_de(db, discipline):
+    """Each discipline belongs to one diploma; without a discipline, the LMD masters."""
+    trouve = discipline and (
+        db.query(Enquete.diplome).join(DonneesNationales, DonneesNationales.id_enquete == Enquete.id)
+        .filter(DonneesNationales.code_discipline == discipline).order_by(Enquete.annee.desc()).first()
+    )
+    return trouve[0] if trouve else "MASTER LMD"
 
 
 # ──────────────────────────────────────────────
@@ -43,18 +96,24 @@ def get_etablissements(db: Session, academie: str = None, search: str = None):
             Etablissement.id_paysage,
             Etablissement.id_academie,
             Academie.nom.label("academie_nom"),
+            func.min(Enquete.annee),
+            func.max(Enquete.annee),
         )
         .join(Academie, Etablissement.id_academie == Academie.id)
+        .outerjoin(Statistique, Statistique.id_etablissement == Etablissement.id)
+        .outerjoin(Enquete, Statistique.id_enquete == Enquete.id)
+        .group_by(Etablissement.id)
     )
     if academie:
         query = query.filter(Etablissement.id_academie == academie)
     if search:
         query = query.filter(Etablissement.nom.ilike(f"%{search}%"))
-    results = query.order_by(Etablissement.nom).all()
+    results = query.order_by(Etablissement.nom, Etablissement.id).all()
     return [
         {
             "id": r[0], "nom": r[1], "nom_actuel": r[2],
             "id_paysage": r[3], "id_academie": r[4], "academie_nom": r[5],
+            "premiere_annee": r[6], "derniere_annee": r[7],
         }
         for r in results
     ]
@@ -64,7 +123,23 @@ def get_etablissements(db: Session, academie: str = None, search: str = None):
 # Domaines & Disciplines
 # ──────────────────────────────────────────────
 
+def get_annees_total(db: Session):
+    """{code: years in which it is a total}. A code missing here is never a total."""
+    annees = {}
+    for code, annee in (
+        db.query(DonneesNationales.code_discipline, Enquete.annee)
+        .join(Enquete, DonneesNationales.id_enquete == Enquete.id)
+        .filter(DonneesNationales.est_total).distinct().order_by(Enquete.annee)
+    ):
+        annees.setdefault(code, []).append(annee)
+    return annees
+
+
 def get_domaines(db: Session):
+    totaux = get_annees_total(db)
+    details = {}
+    for code, domaine in db.query(Discipline.code, Discipline.code_domaine):
+        details[domaine] = details.get(domaine, 0) + (code not in totaux)
     results = (
         db.query(
             Domaine.code, Domaine.nom,
@@ -75,7 +150,10 @@ def get_domaines(db: Session):
         .order_by(Domaine.nom)
         .all()
     )
-    return [{"code": r[0], "nom": r[1], "nb_disciplines": r[2]} for r in results]
+    return [
+        {"code": r[0], "nom": r[1], "nb_disciplines": r[2], "nb_details": details.get(r[0], 0)}
+        for r in results
+    ]
 
 
 def get_disciplines(db: Session, domaine: str = None):
@@ -89,8 +167,10 @@ def get_disciplines(db: Session, domaine: str = None):
     if domaine:
         query = query.filter(Discipline.code_domaine == domaine)
     results = query.order_by(Discipline.code).all()
+    totaux = get_annees_total(db)
     return [
-        {"code": r[0], "nom": r[1], "code_domaine": r[2], "domaine_nom": r[3]}
+        {"code": r[0], "nom": r[1], "code_domaine": r[2], "domaine_nom": r[3],
+         "annees_total": totaux.get(r[0], [])}
         for r in results
     ]
 
@@ -99,83 +179,16 @@ def get_disciplines(db: Session, domaine: str = None):
 # Statistiques
 # ──────────────────────────────────────────────
 
-def get_statistiques(
-    db: Session,
-    annee: str = None,
-    discipline: str = None,
-    domaine: str = None,
-    etablissement: str = None,
-    academie: str = None,
-    situation: str = None,
-    diplome: str = None,
-    min_reponses: int = None,
-    exclude_fragile: bool = False,
-    limit: int = 100,
-    offset: int = 0,
-):
-    """Multi-filter query on statistiques with JOINs."""
-    query = (
-        db.query(
-            Statistique.id,
-            Statistique.id_etablissement,
-            Etablissement.nom.label("etablissement_nom"),
-            Statistique.code_discipline,
-            Discipline.nom.label("discipline_nom"),
-            Enquete.annee,
-            Enquete.situation,
-            Enquete.diplome,
-            Statistique.nombre_reponses,
-            Statistique.taux_reponse,
-            Statistique.poids_discipline,
-            Statistique.taux_insertion,
-            Statistique.emplois_cadre,
-            Statistique.emplois_cadre_ou_prof_inter,
-            Statistique.emplois_stables,
-            Statistique.emplois_temps_plein,
-            Statistique.emplois_hors_region,
-            Statistique.salaire_net_median,
-            Statistique.salaire_brut_annuel,
-            Statistique.taux_chomage_regional,
-            Statistique.salaire_median_regional,
-            Statistique.salaire_regional_q1,
-            Statistique.salaire_regional_q3,
-            Statistique.pct_femmes,
-            Statistique.pct_boursiers,
-            Statistique.taux_emploi,
-            Statistique.taux_emploi_salarie,
-            Statistique.remarque,
-        )
-        .join(Etablissement, Statistique.id_etablissement == Etablissement.id)
-        .join(Discipline, Statistique.code_discipline == Discipline.code)
-        .join(Enquete, Statistique.id_enquete == Enquete.id)
-    )
-
-    if annee:
-        query = query.filter(Enquete.annee == annee)
-    if discipline:
-        query = query.filter(Statistique.code_discipline == discipline)
-    if domaine:
-        query = query.join(Domaine, Discipline.code_domaine == Domaine.code)
-        query = query.filter(Domaine.code == domaine)
-    if etablissement:
-        query = query.filter(Statistique.id_etablissement == etablissement)
-    if academie:
-        query = query.filter(Etablissement.id_academie == academie)
-    if situation:
-        query = query.filter(Enquete.situation == situation)
-    if diplome:
-        query = query.filter(Enquete.diplome == diplome)
-    if min_reponses:
-        query = query.filter(Statistique.nombre_reponses >= min_reponses)
-    if exclude_fragile:
-        query = query.filter(Statistique.remarque.is_(None))
-
-    total = query.count()
-    results = query.offset(offset).limit(limit).all()
-
-    columns = [
-        "id", "id_etablissement", "etablissement_nom", "code_discipline",
-        "discipline_nom", "annee", "situation", "diplome",
+COLONNES = {
+    "id": Statistique.id,
+    "id_etablissement": Statistique.id_etablissement,
+    "etablissement_nom": Etablissement.nom,
+    "code_discipline": Statistique.code_discipline,
+    "discipline_nom": Discipline.nom,
+    "annee": Enquete.annee,
+    "situation": Enquete.situation,
+    "diplome": Enquete.diplome,
+    **{nom: getattr(Statistique, nom) for nom in (
         "nombre_reponses", "taux_reponse", "poids_discipline",
         "taux_insertion", "emplois_cadre", "emplois_cadre_ou_prof_inter",
         "emplois_stables", "emplois_temps_plein", "emplois_hors_region",
@@ -183,168 +196,312 @@ def get_statistiques(
         "taux_chomage_regional", "salaire_median_regional",
         "salaire_regional_q1", "salaire_regional_q3",
         "pct_femmes", "pct_boursiers",
-        "taux_emploi", "taux_emploi_salarie", "remarque",
-    ]
+        "taux_emploi", "taux_emploi_salarie", "remarque", "est_total",
+    )},
+}
+TRIS = tuple(c for c in COLONNES if c not in ("id", "remarque", "est_total"))
+
+
+def lignes(db: Session, *colonnes):
+    return (
+        db.query(*colonnes)
+        .select_from(Statistique)
+        .join(Etablissement, Statistique.id_etablissement == Etablissement.id)
+        .join(Discipline, Statistique.code_discipline == Discipline.code)
+        .join(Enquete, Statistique.id_enquete == Enquete.id)
+    )
+
+
+def niveau_domaine():
+    """Rows that cover a whole domain: its total, or its only code when the survey has no detail."""
+    national, discipline = aliased(DonneesNationales), aliased(Discipline)
+    return or_(Statistique.est_total, ~exists().where(and_(
+        national.id_enquete == Statistique.id_enquete, national.est_total,
+        national.code_discipline == discipline.code, discipline.code_domaine == Discipline.code_domaine,
+    )))
+
+
+def filtrer(
+    query, annee=None, discipline=None, domaine=None, etablissement=None, academie=None,
+    situation=None, diplome=None, min_reponses=None, niveau="detail",
+):
+    for colonne, valeur in (
+        (Enquete.annee, annee), (Statistique.code_discipline, discipline), (Discipline.code_domaine, domaine),
+        (Statistique.id_etablissement, etablissement), (Etablissement.id_academie, academie),
+        (Enquete.situation, situation), (Enquete.diplome, diplome),
+    ):
+        if valeur:
+            query = query.filter(colonne == valeur)
+    if min_reponses is not None:
+        query = query.filter(Statistique.nombre_reponses >= min_reponses)
+    if not discipline:  # one code never holds a total and its details
+        query = query.filter(niveau_domaine() if niveau == "domaine" else ~Statistique.est_total)
+    return query
+
+
+def compter_remarques(query):
+    """{reason: rows} among the rows of the query that carry a remark."""
+    comptes = (
+        query.with_entities(Statistique.remarque, func.count())
+        .filter(Statistique.remarque.isnot(None)).group_by(Statistique.remarque).all()
+    )
+    return {REMARQUES[remarque]: n for remarque, n in comptes}
+
+
+def get_statistiques(
+    db: Session, exclude_fragile: bool = False, tri: str = "annee", ordre: str = "desc",
+    limit: int = None, offset: int = 0, **filtres,
+):
+    """Multi-filter query on statistiques with JOINs. Without a limit: every row."""
+    query = filtrer(lignes(db, *COLONNES.values()), **filtres)
+    exclues = {}
+    if exclude_fragile:
+        exclues = compter_remarques(query)
+        query = query.filter(Statistique.remarque.is_(None))
+
+    total = query.count()
+    colonne = COLONNES[tri]
+    query = query.order_by(
+        colonne.is_(None), colonne.desc() if ordre == "desc" else colonne.asc(),
+        Enquete.annee.desc(), Etablissement.nom, Statistique.id_etablissement,
+        Statistique.code_discipline, Enquete.situation, Statistique.id,
+    )
+    data = []
+    for r in query.offset(offset).limit(limit):
+        ligne = dict(zip(COLONNES, r))
+        vide = any(ligne[c] is None for c in COMPARES)
+        ligne["raison_absence"] = raison_absence(ligne["remarque"], ligne["nombre_reponses"]) if vide else None
+        data.append(ligne)
     return {
         "total": total,
-        "data": [dict(zip(columns, r)) for r in results],
+        "niveau": "discipline" if filtres.get("discipline") else filtres.get("niveau", "detail"),
+        "tri": tri,
+        "ordre": ordre,
+        "fragiles_exclues": sum(exclues.values()),
+        "exclues_par_raison": exclues,
+        "data": data,
     }
+
+
+def exporter_statistiques(db: Session, exclude_fragile: bool, tri: str, ordre: str, **filtres):
+    """The filtered rows as CSV, after "#" lines that give the source, the filters and the excluded rows."""
+    resultat = get_statistiques(db, exclude_fragile=exclude_fragile, tri=tri, ordre=ordre, **filtres)
+    choisis = {**filtres, "niveau": resultat["niveau"], "exclude_fragile": "oui" if exclude_fragile else "non",
+               "tri": f"{tri} {ordre}"}
+    sortie = io.StringIO()
+    sortie.write("\ufeff")
+    for note in (
+        f"Source : {SOURCE}",
+        "Filtres : " + " ; ".join(f"{nom} = {valeur}" for nom, valeur in choisis.items() if valeur not in (None, "")),
+        f"Lignes : {resultat['total']}",
+        f"Lignes fragiles exclues : {resultat['fragiles_exclues']}",
+        "Une case vide est une valeur non publiée, pas un zéro (voir raison_absence)",
+    ):
+        sortie.write(f"# {note}\r\n")
+    table = csv.writer(sortie, delimiter=";")
+    table.writerow([*COLONNES, "raison_absence"])
+    for ligne in resultat["data"]:
+        table.writerow([
+            "" if v is None else int(v) if isinstance(v, bool) or isinstance(v, float) and v.is_integer() else v
+            for v in ligne.values()
+        ])
+    return sortie.getvalue()
 
 
 # ──────────────────────────────────────────────
 # Analytics
 # ──────────────────────────────────────────────
 
-def get_top_salaires(
-    db: Session, limit: int = 10, annee: str = None,
-    discipline: str = None, situation: str = None,
-):
-    query = (
-        db.query(
-            Etablissement.nom,
-            Discipline.nom,
-            Enquete.annee,
-            Enquete.situation,
-            Statistique.salaire_net_median,
-        )
-        .join(Etablissement, Statistique.id_etablissement == Etablissement.id)
-        .join(Discipline, Statistique.code_discipline == Discipline.code)
-        .join(Enquete, Statistique.id_enquete == Enquete.id)
-        .filter(Statistique.salaire_net_median.isnot(None))
+def get_national(db: Session, indicateurs, annee, situation, discipline):
+    """Published national row of one discipline in one survey, or None."""
+    r = (
+        db.query(DonneesNationales.nombre_reponses, *(getattr(DonneesNationales, i) for i in indicateurs))
+        .join(Enquete, DonneesNationales.id_enquete == Enquete.id)
+        .filter(Enquete.annee == annee, Enquete.situation == situation,
+                DonneesNationales.code_discipline == discipline)
+        .first()
     )
-    if annee:
-        query = query.filter(Enquete.annee == annee)
-    if discipline:
-        query = query.filter(Statistique.code_discipline == discipline)
-    if situation:
-        query = query.filter(Enquete.situation == situation)
-
-    results = query.order_by(Statistique.salaire_net_median.desc()).limit(limit).all()
-    return [
-        {
-            "rang": i + 1, "etablissement": r[0], "discipline": r[1],
-            "annee": r[2], "situation": r[3], "salaire_net_median": r[4],
-        }
-        for i, r in enumerate(results)
-    ]
+    return dict(zip(("nombre_reponses", *indicateurs), r)) if r else None
 
 
-def get_top_insertion(
-    db: Session, limit: int = 10, annee: str = None,
-    discipline: str = None, situation: str = None,
+def get_classement(
+    db: Session, indicateur: str, limit: int = 10, annee: str = None,
+    discipline: str = None, situation: str = None, diplome: str = None, niveau: str = "detail",
 ):
-    query = (
-        db.query(
-            Etablissement.nom,
-            Discipline.nom,
-            Enquete.annee,
-            Enquete.situation,
-            Statistique.taux_insertion,
-        )
-        .join(Etablissement, Statistique.id_etablissement == Etablissement.id)
-        .join(Discipline, Statistique.code_discipline == Discipline.code)
-        .join(Enquete, Statistique.id_enquete == Enquete.id)
-        .filter(Statistique.taux_insertion.isnot(None))
-        .filter(Statistique.nombre_reponses >= 30)
-    )
-    if annee:
-        query = query.filter(Enquete.annee == annee)
-    if discipline:
-        query = query.filter(Statistique.code_discipline == discipline)
-    if situation:
-        query = query.filter(Enquete.situation == situation)
+    """
+    Published values from the highest to the lowest, for one situation.
 
-    results = query.order_by(Statistique.taux_insertion.desc()).limit(limit).all()
-    return [
-        {
-            "rang": i + 1, "etablissement": r[0], "discipline": r[1],
-            "annee": r[2], "situation": r[3], "taux_insertion": r[4],
-        }
-        for i, r in enumerate(results)
-    ]
+    Rows with a remark or under 30 respondents are left out; the first ones are counted. Without a year,
+    every year is ranked.
+    """
+    situation = situation or SITUATION_PAR_DEFAUT
+    colonne = COLONNES[indicateur]
+    query = filtrer(
+        lignes(db, Etablissement.nom, Discipline.nom, colonne, *(COLONNES[c] for c in (
+            "annee", "situation", "id_etablissement", "code_discipline", "nombre_reponses", "remarque", "est_total"))),
+        annee=annee, discipline=discipline, situation=situation, diplome=diplome, min_reponses=30, niveau=niveau,
+    ).filter(colonne.isnot(None))
+    exclues = compter_remarques(query)
+    query = query.filter(Statistique.remarque.is_(None))
+    total = query.count()
+    results = query.order_by(
+        colonne.desc(), Statistique.nombre_reponses.desc(), Etablissement.nom, Statistique.id,
+    ).limit(limit).all()
+    national = annee and discipline and get_national(db, [indicateur], annee, situation, discipline)
+    return {
+        "perimetre": {"annee": annee or None, "situation": situation, "diplome": diplome or None,
+                      "discipline": discipline or None, "niveau": "discipline" if discipline else niveau},
+        "indicateur": indicateur,
+        "national": {"valeur": national[indicateur], "nombre_reponses": national["nombre_reponses"]}
+        if national else None,
+        "total": total,
+        "fragiles_exclues": sum(exclues.values()),
+        "data": [
+            {
+                "rang": i, "etablissement": r[0], "discipline": r[1], "valeur": r[2],
+                "annee": r[3], "situation": r[4], "id_etablissement": r[5], "code_discipline": r[6],
+                "nombre_reponses": r[7], "remarque": r[8], "est_total": r[9],
+            }
+            for i, r in enumerate(results, 1)
+        ],
+    }
+
+
+def get_top(db: Session, indicateur: str, **filtres):
+    """Former shape of the rankings: a list, with the value under the name of the indicator."""
+    return [{**r, indicateur: r["valeur"]} for r in get_classement(db, indicateur, **filtres)["data"]]
 
 
 def get_evolution(
     db: Session, indicateur: str = "salaire_net_median",
     discipline: str = None, etablissement: str = None,
-    situation: str = "30 mois après le diplôme",
+    situation: str = None, diplome: str = None,
 ):
-    """Evolution of an indicator over years."""
-    ALLOWED = {
-        "salaire_net_median", "taux_insertion", "emplois_cadre",
-        "emplois_stables", "emplois_temps_plein", "pct_femmes",
-    }
-    if indicateur not in ALLOWED:
-        indicateur = "salaire_net_median"
-
-    col = getattr(Statistique, indicateur)
-
-    query = (
-        db.query(
-            Enquete.annee,
-            func.avg(col).label("valeur"),
-            func.sum(Statistique.nombre_reponses).label("nb_reponses"),
-        )
-        .join(Enquete, Statistique.id_enquete == Enquete.id)
-        .filter(col.isnot(None))
+    """
+    One point per survey, for one situation. "nature" says what the value is:
+    nationale (published for the discipline), universite (published for the university and the discipline) or
+    moyenne_simple (no discipline asked: mean over the published details).
+    """
+    situation = situation or SITUATION_PAR_DEFAUT
+    diplome = diplome or diplome_de(db, discipline)
+    enquetes = (
+        db.query(Enquete.annee).filter(Enquete.situation == situation, Enquete.diplome == diplome)
+        .filter(Enquete.annee >= PREMIERE_ANNEE.get(indicateur, "")).order_by(Enquete.annee).all()
     )
+    par_annee = {annee: [] for (annee,) in enquetes}
+    for annee, *ligne in filtrer(
+        lignes(db, Enquete.annee, COLONNES[indicateur], Statistique.nombre_reponses, Statistique.remarque,
+               Statistique.id_etablissement, Statistique.code_discipline),
+        discipline=discipline, etablissement=etablissement, situation=situation, diplome=diplome,
+    ):
+        if annee in par_annee:
+            par_annee[annee].append(ligne)
 
-    if discipline:
-        query = query.filter(Statistique.code_discipline == discipline)
-    if etablissement:
-        query = query.filter(Statistique.id_etablissement == etablissement)
-    if situation:
-        query = query.filter(Enquete.situation == situation)
+    points = []
+    for annee, toutes in par_annee.items():
+        # A university that did not take part is not in the coverage: "16 universities out of 53".
+        presentes = [ligne for ligne in toutes if REMARQUES.get(ligne[2]) != "non_participation"]
+        avec_valeur = [ligne for ligne in presentes if ligne[0] is not None]
+        moyenne = round(mean(ligne[0] for ligne in avec_valeur), 1) if avec_valeur else None
+        point = {
+            "annee": annee,
+            "nb_valeurs": len(avec_valeur),
+            "nb_universites": len({ligne[3] for ligne in presentes}),
+            "nb_disciplines": len({ligne[4] for ligne in presentes}),
+            "nb_fragiles": sum(ligne[2] is not None for ligne in avec_valeur),
+            "raison": None,
+        }
+        if discipline and not etablissement:
+            national = get_national(db, [indicateur], annee, situation, discipline) or {}
+            valeur = national.get(indicateur)
+            point.update(nature="nationale", valeur=valeur, nb_reponses=national.get("nombre_reponses"),
+                         moyenne_simple=moyenne)
+            if valeur is None:
+                point["raison"] = "non_publie"
+        elif discipline:
+            valeur, reponses, remarque = toutes[0][:3] if toutes else (None, None, None)
+            point.update(nature="universite", valeur=valeur, nb_reponses=reponses, moyenne_simple=None)
+            if valeur is None:
+                point["raison"] = (raison_absence(remarque, reponses) if toutes else
+                                   raison_sans_ligne(db, etablissement, annee, situation, diplome))
+        else:
+            point.update(nature="moyenne_simple", valeur=moyenne, moyenne_simple=moyenne,
+                         nb_reponses=sum(ligne[1] or 0 for ligne in presentes) if presentes else None)
+            if moyenne is None:
+                point["raison"] = ("aucune_valeur_publiee" if toutes else
+                                   raison_sans_ligne(db, etablissement, annee, situation, diplome))
+        points.append(point)
+    return points
 
-    results = (
-        query.group_by(Enquete.annee)
-        .order_by(Enquete.annee)
-        .all()
-    )
-    return [
-        {"annee": r[0], "valeur": round(r[1], 1) if r[1] else None, "nb_reponses": r[2]}
-        for r in results
-    ]
+
+def raison_sans_ligne(db: Session, etablissement, annee, situation, diplome):
+    """Why a university has no row at all for what is asked."""
+    if not db.get(Etablissement, etablissement):
+        return "etablissement_inconnu"
+    enquete = db.query(Enquete.id).filter_by(annee=annee, situation=situation, diplome=diplome).scalar()
+    if enquete is None:
+        return "enquete_inexistante"
+    present = db.query(Statistique.id).filter_by(id_etablissement=etablissement, id_enquete=enquete).first()
+    return "discipline_absente" if present else "absente_de_l_enquete"
 
 
 def get_comparaison(
     db: Session, etablissement_ids: list,
-    annee: str = None, discipline: str = None,
-    situation: str = "30 mois après le diplôme",
+    annee: str = None, discipline: str = None, situation: str = None, diplome: str = None,
 ):
-    """Compare multiple établissements."""
-    query = (
-        db.query(
-            Etablissement.nom,
-            func.avg(Statistique.taux_insertion),
-            func.avg(Statistique.salaire_net_median),
-            func.avg(Statistique.emplois_cadre),
-            func.avg(Statistique.emplois_stables),
-            func.avg(Statistique.emplois_temps_plein),
-            func.avg(Statistique.emplois_hors_region),
-        )
-        .join(Etablissement, Statistique.id_etablissement == Etablissement.id)
-        .join(Enquete, Statistique.id_enquete == Enquete.id)
-        .filter(Statistique.id_etablissement.in_(etablissement_ids))
-    )
-    if annee:
-        query = query.filter(Enquete.annee == annee)
-    if discipline:
-        query = query.filter(Statistique.code_discipline == discipline)
-    if situation:
-        query = query.filter(Enquete.situation == situation)
+    """
+    Several universities on one survey.
 
-    results = query.group_by(Etablissement.nom).all()
+    With a discipline: the published values. Without: for each indicator, the simple mean over the disciplines
+    for which every university that has published values has one. A university without data keeps its line.
+    """
+    annee = annee or derniere_annee(db)
+    situation = situation or SITUATION_PAR_DEFAUT
+    diplome = diplome or diplome_de(db, discipline)
+    ids = list(dict.fromkeys(etablissement_ids))
+    noms = dict(db.query(Etablissement.id, Etablissement.nom).filter(Etablissement.id.in_(ids)).all())
 
-    return [
-        {
-            "etablissement": r[0],
-            "taux_insertion": round(r[1], 1) if r[1] else None,
-            "salaire_net_median": round(r[2], 0) if r[2] else None,
-            "emplois_cadre": round(r[3], 1) if r[3] else None,
-            "emplois_stables": round(r[4], 1) if r[4] else None,
-            "emplois_temps_plein": round(r[5], 1) if r[5] else None,
-            "emplois_hors_region": round(r[6], 1) if r[6] else None,
+    par_etab = {i: {} for i in ids}
+    for etab, code, reponses, remarque, *valeurs in filtrer(
+        lignes(db, Statistique.id_etablissement, Statistique.code_discipline, Statistique.nombre_reponses,
+               Statistique.remarque, *(COLONNES[c] for c in COMPARES)),
+        annee=annee, discipline=discipline, situation=situation, diplome=diplome,
+    ).filter(Statistique.id_etablissement.in_(ids)):
+        par_etab[etab][code] = {"reponses": reponses, "remarque": remarque, **dict(zip(COMPARES, valeurs))}
+
+    communes = {}
+    for ind in COMPARES:
+        publies = [{c for c, r in rows.items() if r[ind] is not None} for rows in par_etab.values()]
+        communes[ind] = sorted(set.intersection(*(p for p in publies if p))) if any(publies) else []
+
+    data = []
+    for i, rows in par_etab.items():
+        reponses = [r["reponses"] for r in rows.values() if r["reponses"] is not None]
+        ligne = {
+            "id": i, "etablissement": noms.get(i, i), "annee": annee,
+            "nombre_reponses": sum(reponses) if reponses else None,
+            "fragile": any(REMARQUES.get(r["remarque"]) == "fragile" for r in rows.values()),
+            "raison": None, "raisons": {},
         }
-        for r in results
-    ]
+        causes = {raison_absence(r["remarque"], r["reponses"]) for r in rows.values()}
+        cause = causes.pop() if len(causes) == 1 else "aucune_valeur_publiee"
+        for ind in COMPARES:
+            valeurs = [rows[c][ind] for c in communes[ind] if c in rows and rows[c][ind] is not None]
+            ligne[ind] = arrondi(ind, mean(valeurs)) if valeurs else None
+            if not valeurs:
+                publiee = any(r[ind] is not None for r in rows.values())
+                ligne["raisons"][ind] = "aucune_discipline_commune" if publiee else cause
+        if not rows:
+            ligne["raison"] = raison_sans_ligne(db, i, annee, situation, diplome)
+            ligne["raisons"] = dict.fromkeys(COMPARES, ligne["raison"])
+        elif len(ligne["raisons"]) == len(COMPARES):
+            raisons = set(ligne["raisons"].values())
+            ligne["raison"] = raisons.pop() if len(raisons) == 1 else "aucune_valeur_publiee"
+        data.append(ligne)
+    return {
+        "perimetre": {"annee": annee, "situation": situation, "diplome": diplome, "discipline": discipline or None},
+        "nature": "publiee" if discipline else "moyenne_simple",
+        "disciplines_communes": communes,
+        "national": get_national(db, COMPARES, annee, situation, discipline) if discipline else None,
+        "data": data,
+    }

@@ -48,6 +48,7 @@ erDiagram
         float emplois_hors_region
         float femmes
         int nombre_reponses
+        boolean est_total
     }
     
     DonneesNationales {
@@ -56,6 +57,7 @@ erDiagram
         int id_enquete FK
         float taux_insertion
         int salaire_net_median
+        boolean est_total
     }
 
     Academie ||--o{ Etablissement : "contains"
@@ -89,6 +91,7 @@ To comply with academic standards and relational database best practices, we spl
 ### 4. Fact Tables (Statistics)
 - **`Statistique`**: The central fact table. It contains **no heavy text strings** beyond its foreign keys (id_etablissement, code_discipline, id_enquete) and pure numeric indicators (salaries, rates, counts).
 - **`DonneesNationales`** (National Data): A separate table for national-level aggregation, since it doesn't depend on any specific institution but follows the same time and subject dimensions.
+- **`est_total`**, on both: 1 when the row is the sum of other rows of the same survey. Filter on `est_total = 0` before any `SUM` or `AVG`. It depends on the survey and the discipline, not on the whole key: a deliberate exception to 3NF, checked at loading. See [api-chiffres.md](api-chiffres.md) (in French).
 
 ---
 
@@ -173,6 +176,7 @@ erDiagram
         float emplois_hors_region
         float femmes
         int nombre_reponses
+        boolean est_total
     }
     
     DonneesNationales {
@@ -181,6 +185,7 @@ erDiagram
         int id_enquete FK
         float taux_insertion
         int salaire_net_median
+        boolean est_total
     }
 
     Academie ||--o{ Etablissement : "contient"
@@ -214,6 +219,7 @@ Afin de respecter les règles académiques et pratiques des SGBD relationnels, n
 ### 4. Tables de Faits (Statistiques)
 - **`Statistique`** : La table centrale (Fact Table). Elle ne contient **aucune chaîne de caractères lourde** hormis ses clés étrangères (id_etablissement, code_discipline, id_enquete) et de purs indicateurs numériques (salaires, taux, effectifs). 
 - **`DonneesNationales`** : Table séparée pour l'agrégation nationale, car elle ne dépend d'aucun établissement spécifique mais obéit aux mêmes dimensions de temps et de matière.
+- **`est_total`**, dans les deux : 1 quand la ligne est la somme d'autres lignes de la même enquête. Filtrer sur `est_total = 0` avant tout `SUM` ou `AVG`. Elle dépend de l'enquête et de la discipline, pas de toute la clé : exception voulue à la 3NF, vérifiée au chargement. Voir [api-chiffres.md](api-chiffres.md).
 
 ---
 
