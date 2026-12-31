@@ -316,10 +316,9 @@ export default function ApprendreSql() {
         setPracticeError(null);
         setPracticeCorrect(null);
         try {
-            const [userRes, solRes] = await Promise.all([
-                apiPost(`/api/sql/execute?lang=${lang}`, { sql: practiceSql }),
-                apiPost(`/api/sql/execute?lang=${lang}`, { sql: lesson.practice.solution }),
-            ]);
+            // One after the other: the API runs few queries at once, all visitors included.
+            const userRes = await apiPost(`/api/sql/execute?lang=${lang}`, { sql: practiceSql });
+            const solRes = await apiPost(`/api/sql/execute?lang=${lang}`, { sql: lesson.practice.solution });
             setPracticeResult(userRes);
 
             // Compare results

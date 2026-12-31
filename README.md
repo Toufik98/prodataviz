@@ -220,6 +220,7 @@ A full-featured SQL workbench:
 - **EXPLAIN Query Plan** — see SQLite execution plans
 - **Complexity Score** — real-time analysis of query efficiency
 - **Result Table** — paginated results with execution time
+- **Limits** — read-only, 2 seconds per query, 2 queries at once (`backend/app/sandbox.py`)
 
 ---
 
@@ -249,9 +250,10 @@ Contributions are welcome! Here's how:
 
 1. **Fork** the repository
 2. **Create** a feature branch (`git checkout -b feature/amazing-feature`)
-3. **Commit** your changes (`git commit -m 'Add amazing feature'`)
-4. **Push** to the branch (`git push origin feature/amazing-feature`)
-5. **Open** a Pull Request
+3. **Test** the backend (`cd backend && uv run --extra test pytest`)
+4. **Commit** your changes (`git commit -m 'Add amazing feature'`)
+5. **Push** to the branch (`git push origin feature/amazing-feature`)
+6. **Open** a Pull Request
 
 ---
 
