@@ -12,6 +12,7 @@ Endpoints:
 """
 import re
 import time
+from collections import Counter
 from functools import cache
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -19,7 +20,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 from ..answers import is_correct, why_refused
 from ..database import get_db
-from ..sandbox import clean, run
+from ..sandbox import clean, run, steps_of
 from ..schemas import SqlQuery
 
 router = APIRouter(prefix="/api/sql", tags=["SQL Lab"])
@@ -29,130 +30,157 @@ router = APIRouter(prefix="/api/sql", tags=["SQL Lab"])
 # ──────────────────────────────────────────────
 
 LARGE_TABLE = "statistique"  # 19,242 rows. The others have 361 at most: reading or sorting them whole costs nothing.
+TABLES = {LARGE_TABLE, "academie", "etablissement", "domaine", "discipline", "enquete", "donnees_nationales"}
+
+# A right answer, by how many times more SQLite instructions it takes than the reference query. Measured on 83 right
+# answers: the same idea written otherwise takes up to 2.5 times more. The others come in groups, and the limits are
+# between them: 3.3 to 6.3, 9.6 to 14, 31 to 94, then 127 and more.
+SCORES = [(3, 100), (8, 80), (20, 65), (100, 45)]
+LOWEST = 25
+NEGLIGIBLE = 10_000  # instructions, less than a millisecond: below, nobody waits
 
 
-def table_read(name: str, sql: str) -> str:
-    """The table behind a name of the plan, which may be an alias. A subquery or a WITH keeps its own name."""
-    alias = re.search(rf"\b(?:FROM|JOIN|,)\s*(\w+)\s+(?:AS\s+)?{re.escape(name)}\b", sql, re.IGNORECASE)
-    return (alias.group(1) if alias else name).lower()
+def grade_of(score: int) -> str:
+    """A(≥90), B(≥75), C(≥60), D(≥40), F(<40)."""
+    return next((grade for least, grade in ((90, "A"), (75, "B"), (60, "C"), (40, "D")) if score >= least), "F")
 
 
-def compute_complexity_score(sql: str, plan_rows: list, lang: str = "fr", unavoidable: Optional[list] = None) -> dict:
-    """
-    Analyze an EXPLAIN QUERY PLAN output and score the query 0-100.
-    Higher is better. Grade: A(≥90), B(≥75), C(≥60), D(≥40), F(<40).
-
-    `unavoidable`: the "costs" of the reference query of a challenge. Every right answer pays them,
-    so they take no point and get no advice: only what the reference avoids is counted.
-    """
-    score = 100
-    feedback = []
-    costs = []
-    allowed = list(unavoidable or [])
-    uses_index = False
-    sql_upper = sql.upper()
+def read_plan(sql: str, plan: list, lang: str) -> list:
+    """What an EXPLAIN QUERY PLAN says, as (kind, points it is worth in the workshop, text). Kind "good" is not a cost."""
+    sql = re.sub(r"'[^']*'", "''", sql)  # a word inside a text is not SQL
+    sql = re.sub(r'["`\[](\w+)["`\]]', r"\1", sql)
     large = re.search(rf"\b{LARGE_TABLE}\b", sql, re.IGNORECASE)
+    found = []
 
-    def cost(kind, points, fr, en):
-        nonlocal score
-        costs.append(kind)
-        if kind in allowed:
-            allowed.remove(kind)
-            return
-        score -= points
-        feedback.append(fr if lang == "fr" else en)
+    def say(kind, points, fr, en):
+        found.append((kind, points, fr if lang == "fr" else en))
 
-    # --- Analyze execution plan ---
-    for step in plan_rows:
-        detail = step.get("detail", "")
+    def table(name):
+        """The table behind a name of the plan, which may be an alias. None for a subquery or a WITH."""
+        alias = re.search(rf"(?:\b(?:FROM|JOIN)|,)\s*(?:main\.)?(\w+)\s+(?:AS\s+)?{re.escape(name)}\b", sql, re.IGNORECASE)
+        name = (alias.group(1) if alias else name).lower()
+        return name if name in TABLES else None
 
-        # The whole large table, row by row
+    # The tables read one inside the other, and how many of them are read whole, by the step they belong to.
+    loops, whole = {}, Counter()
+    for step in plan:
+        loop = re.match(r"(?:SCAN|SEARCH) (\w+)", step["detail"])
+        if loop and table(loop.group(1)):
+            loops.setdefault(step["parent"], []).append(loop.group(1))
+            whole[step["parent"]] += step["detail"].startswith("SCAN")
+
+    for step in plan:
+        detail = step["detail"]
         scan = re.match(r"SCAN (\w+)", detail)
-        if scan and "USING" not in detail and table_read(scan.group(1), sql) == LARGE_TABLE:
-            cost("scan", 25,
-                 f"❌ Lecture complète de `{LARGE_TABLE}` → filtrez sur une colonne indexée, si la question ne porte pas sur toutes les lignes",
-                 f"❌ The whole `{LARGE_TABLE}` table is read → filter on an indexed column, unless the question is about every row")
+        if scan and table(scan.group(1)):
+            name, around = scan.group(1), loops[step["parent"]]
+            # Read whole inside another loop. Or the outer loop, when no other is read whole, under an alias that no
+            # condition uses: in this base, the keys are all called id or code, so a join has to name their table.
+            alone = whole[step["parent"]] == 1 and name.lower() != table(name) and not re.search(rf"\b{name}\.", sql, re.IGNORECASE)
+            if len(around) > 1 and (name != around[0] or alone):
+                say("product", 30, f"❌ Chaque ligne est associée à toutes celles de `{table(name)}` → vérifiez la condition du JOIN",
+                    f"❌ Each row is paired with every row of `{table(name)}` → check the JOIN condition")
+            if table(name) == LARGE_TABLE:
+                say("scan", 0 if "USING" in detail else 25,
+                    f"❌ Lecture complète de `{LARGE_TABLE}` → filtrez sur une colonne indexée, si la question ne porte pas sur toutes les lignes",
+                    f"❌ The whole `{LARGE_TABLE}` table is read → filter on an indexed column, unless the question is about every row")
+        if detail.startswith("CORRELATED") and large:
+            say("correlated", 10, "⚠️ Sous-requête recalculée pour chaque ligne → calculez-la une seule fois, avec un JOIN, un WITH ou une fenêtre",
+                "⚠️ Subquery run again for each row → compute it once, with a JOIN, a WITH or a window function")
 
-        # Using index = good
-        if "USING INDEX" in detail:
-            uses_index = True
-            idx_match = re.search(r"USING (?:COVERING )?INDEX (\w+)", detail)
-            idx_name = idx_match.group(1) if idx_match else "index"
-            feedback.append(f"✅ Index utilisé : `{idx_name}`" if lang == "fr" else f"✅ Index used: `{idx_name}`")
-
-        # Covering index = great (no table lookup needed)
-        if "USING COVERING INDEX" in detail:
-            score += 5
-            feedback.append("🌟 Covering index → pas de lookup table, optimal !" if lang == "fr" else "🌟 Covering index → no table lookup, optimal!")
+        index = re.search(r"USING (COVERING )?INDEX (\w+)", detail)
+        if index and index.group(1):
+            say("good", 0, f"🌟 L'index `{index.group(2)}` suffit, sans lire la table", f"🌟 Index `{index.group(2)}` is enough, without reading the table")
+        elif index:
+            say("good", 0, f"✅ Index utilisé : `{index.group(2)}`", f"✅ Index used: `{index.group(2)}`")
+        elif "PRIMARY KEY" in detail:
+            say("good", 0, "✅ Recherche par clé primaire", "✅ Primary key search")
 
         # TEMP B-TREE = sorting without appropriate index
         if "TEMP B-TREE" in detail and large:
             if "ORDER BY" in detail:
-                cost("sort", 10, "⚠️ Tri temporaire (ORDER BY sans index adapté)", "⚠️ Temporary sort (ORDER BY without suitable index)")
+                say("sort", 10, "⚠️ Tri temporaire (ORDER BY sans index adapté)", "⚠️ Temporary sort (ORDER BY without suitable index)")
             elif "GROUP BY" in detail:
-                cost("sort", 10, "⚠️ Regroupement temporaire (GROUP BY sans index adapté)", "⚠️ Temporary grouping (GROUP BY without suitable index)")
-            elif "DISTINCT" in detail:
-                cost("sort", 10, "⚠️ Dédoublonnage temporaire (DISTINCT coûteux)", "⚠️ Temporary deduplication (expensive DISTINCT)")
+                say("sort", 10, "⚠️ Regroupement temporaire (GROUP BY sans index adapté)", "⚠️ Temporary grouping (GROUP BY without suitable index)")
             else:
-                cost("sort", 10, "⚠️ TEMP B-TREE détecté → opération non indexée", "⚠️ TEMP B-TREE detected → unindexed operation")
+                say("sort", 10, "⚠️ Dédoublonnage temporaire (DISTINCT coûteux)", "⚠️ Temporary deduplication (expensive DISTINCT)")
+    return found
 
-        # SEARCH with PK = optimal
-        if "SEARCH" in detail and "PRIMARY KEY" in detail:
-            uses_index = True
-            feedback.append("✅ Recherche par clé primaire (optimal)" if lang == "fr" else "✅ Primary key search (optimal)")
 
-    # --- SQL syntax analysis ---
-    if "SELECT *" in sql_upper:
-        cost("star", 15, "⚠️ `SELECT *` → spécifiez uniquement les colonnes nécessaires", "⚠️ `SELECT *` → specify only the necessary columns")
+def read_text(sql: str, lang: str) -> list:
+    """What the text of a query of the workshop says, in the same form."""
+    found = []
 
-    if large and not re.search(r"\b(LIMIT|GROUP\s+BY|(COUNT|AVG|MAX|MIN|SUM)\s*\()", sql_upper):
-        cost("limit", 10, "⚠️ Pas de LIMIT → risque de résultat volumineux", "⚠️ No LIMIT → risk of large result set")
+    def say(points, fr, en):
+        found.append(("text", points, fr if lang == "fr" else en))
 
-    join_count = len(re.findall(r"\bJOIN\b", sql_upper))
-    for _ in range(join_count - 3):
-        cost("join", 5, f"⚠️ {join_count} JOINs → envisagez de décomposer la requête", f"⚠️ {join_count} JOINs → consider breaking down the query")
+    if re.search(r"LIKE\s+'%", sql, re.IGNORECASE):
+        say(10, "⚠️ `LIKE '%...'` → empêche l'utilisation d'index (wildcard en début)", "⚠️ `LIKE '%...'` → prevents index use (leading wildcard)")
+    sql = re.sub(r"'[^']*'", "''", sql).upper()
+    if "SELECT *" in sql:
+        say(15, "⚠️ `SELECT *` → spécifiez uniquement les colonnes nécessaires", "⚠️ `SELECT *` → specify only the necessary columns")
+    if LARGE_TABLE.upper() in sql and not re.search(r"\b(LIMIT|GROUP\s+BY|(COUNT|AVG|MAX|MIN|SUM)\s*\()", sql):
+        say(10, "⚠️ Pas de LIMIT → risque de résultat volumineux", "⚠️ No LIMIT → risk of large result set")
+    joins = len(re.findall(r"\bJOIN\b", sql))
+    if joins > 3:
+        say(5 * (joins - 3), f"⚠️ {joins} JOINs → envisagez de décomposer la requête", f"⚠️ {joins} JOINs → consider breaking down the query")
+    if sql.count("SELECT") > 2:
+        say(0, "💡 Sous-requêtes multiples détectées → vérifiez si un JOIN serait plus efficace", "💡 Multiple subqueries detected → check if a JOIN is more efficient")
+    if "DISTINCT" in sql and joins > 1:
+        say(5, "⚠️ DISTINCT avec JOINs multiples → vérifiez la cardinalité des jointures", "⚠️ DISTINCT with multiple JOINs → check join cardinality")
+    return found
 
-    conditions = len(re.findall(r"\b(?:ON|USING|NATURAL)\b", sql_upper))
-    if join_count > conditions and not re.search(r"\bWHERE\b", sql_upper):
-        cost("product", 15, "❌ JOIN sans condition → chaque ligne est associée à toutes les autres (produit cartésien)",
-             "❌ JOIN without a condition → each row is paired with every other (Cartesian product)")
 
-    if re.search(r"LIKE\s+'%", sql_upper):
-        cost("like", 10, "⚠️ `LIKE '%...'` → empêche l'utilisation d'index (wildcard en début)", "⚠️ `LIKE '%...'` → prevents index use (leading wildcard)")
-
-    # Check for subqueries in WHERE (could be inefficient)
-    if sql_upper.count("SELECT") > 2:
-        cost("subqueries", 0, "💡 Sous-requêtes multiples détectées → vérifiez si un JOIN serait plus efficace", "💡 Multiple subqueries detected → check if a JOIN is more efficient")
-
-    # Check for DISTINCT (often a sign of a bad join)
-    if "DISTINCT" in sql_upper and join_count > 1:
-        cost("distinct", 5, "⚠️ DISTINCT avec JOINs multiples → vérifiez la cardinalité des jointures", "⚠️ DISTINCT with multiple JOINs → check join cardinality")
-
-    if not feedback:
-        feedback.append("✅ Requête bien optimisée !" if lang == "fr" else "✅ Query well optimized!")
-    feedback = list(dict.fromkeys(feedback))  # the same advice once
-
-    # Clamp and grade
-    score = max(0, min(100, score))
-    if score >= 90:
-        grade = "A"
-    elif score >= 75:
-        grade = "B"
-    elif score >= 60:
-        grade = "C"
-    elif score >= 40:
-        grade = "D"
-    else:
-        grade = "F"
-
+def compute_complexity_score(sql: str, plan_rows: list, lang: str = "fr") -> dict:
+    """
+    The workshop has no reference to compare with: its score, 0-100, comes from the plan and the text of the query.
+    """
+    plan = read_plan(sql, plan_rows, lang)
+    found = [f for f in plan + read_text(sql, lang) if f[0] in ("good", "text") or f[1]]
+    score = max(0, 100 - sum(points for _, points, _ in found))
+    good = "✅ Requête bien optimisée !" if lang == "fr" else "✅ Query well optimized!"
     return {
         "score": score,
-        "grade": grade,
-        "feedback": feedback,
-        "uses_index": uses_index,
+        "grade": grade_of(score),
+        "feedback": list(dict.fromkeys(text for _, _, text in found)) or [good],  # the same advice once
+        "uses_index": any(kind == "good" for kind, _, _ in plan),
         "cost": len(plan_rows),
-        "costs": costs,
     }
+
+
+def score_answer(sql: str, plan: list, steps: int, reference: str, reference_plan: list, lang: str) -> dict:
+    """
+    A right answer to a challenge is judged on the work it gives SQLite, counted, next to the reference query.
+    The plan only helps to say why, and when it does not show it, nothing is made up.
+    """
+    expected = steps_of(reference)
+    ratio = steps / max(expected, NEGLIGIBLE)
+    score = next((score for most, score in SCORES if ratio <= most), LOWEST)
+    found = read_plan(sql, plan, lang)
+    feedback = [text for kind, _, text in found if kind == "good"]
+    if score == 100:
+        feedback = feedback or ["✅ Requête bien optimisée !" if lang == "fr" else "✅ Query well optimized!"]
+    else:
+        def count(n):
+            return f"{n:,}" if lang != "fr" else f"{n:,}".replace(",", "\u202f")
+
+        work = (f"❌ Environ {count(steps)} instructions pour SQLite, contre {count(expected) if expected else 'moins de 100'} avec la requête de référence"
+                if lang == "fr" else
+                f"❌ About {count(steps)} instructions for SQLite, against {count(expected) if expected else 'fewer than 100'} with the reference query")
+
+        usual = [kind for kind, _, _ in read_plan(reference, reference_plan, lang)]
+
+        def more(*kinds):
+            """What the plan has of these kinds, beyond what the reference has too."""
+            texts = [text for kind, _, text in found if kind in kinds]
+            return texts[sum(kind in kinds for kind in usual):]
+
+        # The strongest reason only. A sort reads its rows once more: it cannot explain a large ratio.
+        why = more("product", "correlated") or more("scan") or (more("sort") if ratio <= 20 else [])
+        unknown = ("⚠️ Le plan de votre requête ne montre pas la cause : comparez-la à la solution" if lang == "fr" else
+                   "⚠️ The plan of your query does not show the cause: compare it with the solution")
+        feedback = [work, *(why or [unknown]), *feedback]
+    return {"score": score, "grade": grade_of(score), "feedback": list(dict.fromkeys(feedback))}
 
 
 # ──────────────────────────────────────────────
@@ -493,9 +521,7 @@ def explain_sql(query: SqlQuery, lang: str = "fr"):
     sql = without_explain(clean(query.sql, lang))
     result = run(f"EXPLAIN QUERY PLAN {sql}", lang)
     plan_rows = [dict(zip(result["columns"], row)) for row in result["rows"]]
-    scoring = compute_complexity_score(sql, plan_rows, lang)
-    del scoring["costs"]  # for the challenges
-    return {"plan": plan_rows, **scoring}
+    return {"plan": plan_rows, **compute_complexity_score(sql, plan_rows, lang)}
 
 
 @router.get("/challenges")
@@ -600,11 +626,10 @@ def submit_challenge(challenge_id: int, submission: SqlQuery, lang: str = "fr", 
     message = None
     user_scoring = opt_scoring = {"score": None, "grade": None, "feedback": []}
     if correct:
-        opt_plan = db.execute(text(f"EXPLAIN QUERY PLAN {challenge['optimal_query']}")).mappings().all()
-        # What the reference pays, every right answer pays: it has 100, and only what it avoids costs points.
-        unavoidable = compute_complexity_score(challenge["optimal_query"], opt_plan, lang)["costs"]
-        opt_scoring = compute_complexity_score(challenge["optimal_query"], opt_plan, lang, unavoidable)
-        user_scoring = compute_complexity_score(user_sql, user_result["plan"], lang, unavoidable)
+        reference = challenge["optimal_query"]
+        opt_plan = db.execute(text(f"EXPLAIN QUERY PLAN {reference}")).mappings().all()
+        opt_scoring = score_answer(reference, opt_plan, steps_of(reference), reference, opt_plan, lang)
+        user_scoring = score_answer(user_sql, user_result["plan"], user_result["steps"], reference, opt_plan, lang)
     else:
         message = why_refused(challenge, user_result["columns"], user_result["rows"], user_result["truncated"], query, lang)
 

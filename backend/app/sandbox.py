@@ -9,13 +9,15 @@ import json
 import re
 import subprocess
 import sys
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
+from functools import cache
 from pathlib import Path
 from threading import BoundedSemaphore
 
 from fastapi import HTTPException
 
 from .database import DATABASE_PATH
+from .sandbox_child import open_readonly, query
 
 MAX_RUNNING = 2    # at once, in this process: the Dockerfile starts a single worker
 TIME_LIMIT = 2.0   # seconds
@@ -35,6 +37,10 @@ MESSAGES = {
 }
 
 _slots = BoundedSemaphore(MAX_RUNNING)
+
+
+def _uri() -> str:
+    return f"{Path(DATABASE_PATH).resolve().as_uri()}?mode=ro"
 
 
 def refuse(key: str, lang: str, text: str = "") -> HTTPException:
@@ -67,12 +73,12 @@ def clean(sql: str, lang: str) -> str:
 
 
 def run(sql: str, lang: str, max_rows: int = 1000, plan: bool = False) -> dict:
-    """Runs a cleaned query: columns, rows, truncated, ms, and its plan if asked for."""
+    """Runs a cleaned query: columns, rows, truncated, ms, steps, and its plan if asked for."""
     with _slot(lang):
         try:
             child = subprocess.run(
                 [sys.executable, "-I", "-S", Path(__file__).with_name("sandbox_child.py"),
-                 f"{Path(DATABASE_PATH).resolve().as_uri()}?mode=ro"],
+                 _uri()],
                 input=json.dumps({"sql": sql, "max_rows": max_rows, "plan": plan}).encode(),
                 capture_output=True, timeout=TIME_LIMIT,
             )
@@ -83,3 +89,10 @@ def run(sql: str, lang: str, max_rows: int = 1000, plan: bool = False) -> dict:
     if "error" in answer:
         raise refuse(answer["error"], lang, answer.get("text", ""))
     return answer
+
+
+@cache
+def steps_of(sql: str) -> int:
+    """The work of one of our own queries, measured once, as the one of a visitor."""
+    with closing(open_readonly(_uri())) as connection:
+        return query(connection, sql, 5000)["steps"]

@@ -315,15 +315,53 @@ def test_the_reference_query_has_the_best_grade(api, challenge):
     assert not [f for f in r["user_feedback"] + r["optimal_feedback"] if f[0] in "❌⚠💡"]
 
 
-@pytest.mark.parametrize("id_, change, kind", [
-    (5, ("taux_insertion IS NOT NULL ORDER BY t", "+taux_insertion IS NOT NULL ORDER BY +t"), "`statistique`"),  # the index is no longer used
-    (6, ("s.code_discipline =", "+s.code_discipline ="), "`statistique`"),
-    (17, ("q.situation = ", "q.situation LIKE '%mois%' AND q.situation = "), "LIKE"),
+M30 = "'30 mois après le diplôme'"
+PRODUCT, AGAIN, WHOLE, UNKNOWN = "condition du JOIN", "recalculée pour chaque ligne", "Lecture complète", "ne montre pas la cause"
+LINKED = "FROM statistique s JOIN discipline d ON s.code_discipline = d.code JOIN domaine o ON d.code_domaine = o.code JOIN enquete q ON s.id_enquete = q.id"
+PAIRED = "SELECT DISTINCT a.id, a.nom FROM academie a {} ORDER BY a.nom"
+Y2020 = f"q.annee = '2020' AND q.situation = {M30} AND q.diplome = 'MASTER LMD'"
+CS_2020 = f"s.code_discipline = 'disc16' AND {Y2020}"
+
+# Right answers that make SQLite work far more than the reference: the best score they may have, and the cause to name.
+WASTEFUL = [
+    (1, PAIRED.format(", statistique s"), 25, PRODUCT),
+    (1, PAIRED.format("JOIN statistique s ON 1 = 1"), 25, PRODUCT),
+    (1, PAIRED.format("JOIN statistique s WHERE a.id <> ''"), 25, PRODUCT),
+    (2, "SELECT a.nom, COUNT(CASE WHEN e.id_academie = a.id THEN 1 END) FROM academie a, etablissement e GROUP BY a.id ORDER BY 2 DESC", 80, PRODUCT),
+    (7, f"SELECT o.nom, ROUND(AVG(s.salaire_net_median)) {LINKED}, etablissement zz WHERE q.annee = '2020' AND q.situation = {M30} AND s.est_total = 0 GROUP BY o.code ORDER BY 2 DESC", 45, PRODUCT),
+    (16, f"SELECT o.nom, ROUND(AVG(s.salaire_net_median)) {LINKED}, academie x WHERE q.situation = {M30} AND s.est_total = 0 GROUP BY o.code ORDER BY 2 DESC", 45, PRODUCT),
+    (17, f"SELECT q.annee, ROUND(AVG(s.taux_insertion), 1) FROM statistique s JOIN enquete q ON s.id_enquete = q.id CROSS JOIN etablissement a WHERE s.code_discipline = 'disc16' AND q.situation = {M30} GROUP BY q.annee ORDER BY q.annee", 45, PRODUCT),
+    (6, f"SELECT DISTINCT e.nom, (SELECT MAX(s.salaire_net_median) FROM statistique s JOIN etablissement e2 ON e2.id = s.id_etablissement JOIN enquete q ON q.id = s.id_enquete WHERE e2.nom = e.nom AND +s.code_discipline = 'disc16' AND q.situation = {M30}) m FROM etablissement e ORDER BY m DESC LIMIT 5", 25, AGAIN),
+    (11, f"SELECT (SELECT COUNT(*) + 1 FROM statistique s2 JOIN enquete q2 ON q2.id = s2.id_enquete WHERE +{CS_2020.replace('s.', 's2.').replace('q.', 'q2.')} AND +s2.salaire_net_median > s.salaire_net_median) rang, e.nom, s.salaire_net_median FROM statistique s JOIN etablissement e ON s.id_etablissement = e.id JOIN enquete q ON s.id_enquete = q.id WHERE {CS_2020} AND s.salaire_net_median IS NOT NULL ORDER BY rang", 65, AGAIN),
+    (15, f"SELECT o.nom, e.nom, d.nom, s.salaire_net_median {LINKED} JOIN etablissement e ON s.id_etablissement = e.id WHERE {Y2020} AND s.est_total = 0 AND s.salaire_net_median = (SELECT MAX(s2.salaire_net_median) FROM statistique s2 JOIN discipline d2 ON s2.code_discipline = d2.code JOIN enquete q2 ON s2.id_enquete = q2.id WHERE d2.code_domaine = o.code AND {Y2020.replace('q.', 'q2.')} AND s2.est_total = 0)", 45, AGAIN),
+    (3, "SELECT id, id_etablissement, nombre_reponses, taux_insertion FROM statistique WHERE +code_discipline = 'disc16' AND nombre_reponses > 50 ORDER BY +taux_insertion DESC", 80, WHOLE),
+    (5, "SELECT id, id_etablissement, code_discipline, taux_insertion FROM statistique WHERE +taux_insertion IS NOT NULL ORDER BY +taux_insertion DESC LIMIT 10", 65, WHOLE),
+    (4, "SELECT MAX(+salaire_net_median) FROM statistique", 65, UNKNOWN),  # the plan is the one of the reference
+]
+
+
+@pytest.mark.parametrize("id_, sql, best, cause", WASTEFUL, ids=[f"{w[0]}-{n}" for n, w in enumerate(WASTEFUL)])
+def test_a_wasteful_answer_loses_points_and_learns_why(api, id_, sql, best, cause):
+    r = submit(api, id_, sql)
+    assert r["correct"], r["message"]
+    assert r["user_score"] <= best and r["optimal_score"] == 100, r["user_feedback"]
+    blame = [f for f in r["user_feedback"] if f[0] in "❌⚠"]
+    assert "instructions" in blame[0] and len(blame) == 2 and cause in blame[1], blame
+
+
+@pytest.mark.parametrize("id_, sql", [
+    (1, "SELECT * FROM academie ORDER BY nom"),
+    (2, "SELECT a.nom, COUNT(e.id) FROM academie a LEFT JOIN etablissement e ON e.id_academie = a.id CROSS JOIN (SELECT 1 x) GROUP BY a.id ORDER BY 2 DESC"),
+    (2, "SELECT nom, (SELECT COUNT(*) FROM etablissement e WHERE e.id_academie = a.id) n FROM academie a ORDER BY n DESC"),
+    (13, re.sub(r"\) SELECT .* FROM ranked", ") SELECT * FROM ranked", BY_ID[13]["optimal_query"])),
+    (14, f"SELECT u, a, m, ma FROM (SELECT e.nom u, a.nom a, ROUND(AVG(s.salaire_net_median)) m, ROUND(AVG(ROUND(AVG(s.salaire_net_median))) OVER (PARTITION BY a.id)) ma FROM statistique s JOIN etablissement e ON s.id_etablissement = e.id JOIN academie a ON e.id_academie = a.id JOIN enquete q ON s.id_enquete = q.id WHERE q.situation = {M30} AND s.est_total = 0 GROUP BY e.id) WHERE m > ma ORDER BY m DESC"),
+    (17, f"SELECT (SELECT annee FROM enquete q WHERE q.id = s.id_enquete) a, ROUND(AVG(s.taux_insertion), 1) FROM statistique s WHERE s.code_discipline = 'disc16' AND (SELECT situation FROM enquete q WHERE q.id = s.id_enquete) = {M30} GROUP BY 1 ORDER BY 1"),
 ])
-def test_a_cost_the_reference_avoids_is_counted(api, id_, change, kind):
-    r = submit(api, id_, solution(id_, change))
-    assert r["correct"] and r["user_score"] < 100 == r["optimal_score"]
-    assert [f for f in r["user_feedback"] if f[0] in "❌⚠" and kind in f]
+def test_another_way_at_the_same_cost_keeps_the_best_grade(api, id_, sql):
+    r = submit(api, id_, sql)
+    assert r["correct"], r["message"]
+    assert (r["user_score"], r["user_grade"]) == (100, "A"), r["user_feedback"]
+    assert not [f for f in r["user_feedback"] if f[0] in "❌⚠💡"]
 
 
 def test_the_question_says_where_missing_rates_go():

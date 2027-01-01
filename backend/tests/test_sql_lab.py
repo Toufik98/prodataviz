@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
+from app import sandbox
 from app.routers import sql_lab
 from conftest import DATABASE
 
@@ -162,6 +163,8 @@ def test_only_one_table_is_large():
     "SELECT e.nom, a.nom FROM etablissement e JOIN academie a ON a.id = e.id_academie ORDER BY e.nom",
     "WITH petites AS (SELECT id, nom FROM academie) SELECT nom FROM petites",
     "SELECT MAX(salaire_net_median) FROM statistique",
+    "SELECT 'JOIN, SELECT * et LIMIT' AS t, nom FROM academie",
+    "SELECT a.nom, x.n FROM academie a CROSS JOIN (SELECT COUNT(*) n FROM etablissement) x",
 ])
 def test_a_cheap_query_is_not_blamed(api, sql):
     r = explain(api, sql)
@@ -172,9 +175,24 @@ def test_a_cheap_query_is_not_blamed(api, sql):
     ("SELECT s.id FROM statistique s WHERE s.pct_femmes > 50 LIMIT 5", "`statistique`"),  # the table, not its alias
     ("SELECT id FROM statistique WHERE code_discipline = 'disc16'", "LIMIT"),
     ("SELECT a.nom FROM academie a JOIN domaine d", "JOIN"),
+    ("SELECT COUNT(*) FROM statistique s, academie a WHERE s.remarque IS NULL", "JOIN"),
+    ("SELECT e.nom, (SELECT AVG(taux_insertion) FROM statistique s WHERE s.id_etablissement = e.id) FROM etablissement e", "WITH"),
+    # Reading only an index is good, but does not pay for the rest.
+    ("SELECT s.salaire_net_median FROM statistique s", "LIMIT"),
     ("SELECT nom FROM academie WHERE nom LIKE '%a'", "LIKE"),
 ])
 def test_a_real_cost_is_named(api, sql, text):
     for lang in "fr", "en":
         r = explain(api, sql, lang)
         assert r["score"] < 100 and [f for f in r["feedback"] if f[0] in "❌⚠" and text in f], r["feedback"]
+
+
+def test_a_product_is_blamed_once(api):
+    r = explain(api, "SELECT COUNT(*) FROM statistique s, academie a")
+    assert len([f for f in r["feedback"] if "JOIN" in f]) == 1 and r["score"] == 70, r["feedback"]
+
+
+def test_the_work_of_a_query_is_counted_not_timed():
+    sql = "SELECT COUNT(*) FROM statistique WHERE pct_femmes > 50"
+    first, second = (sandbox.run(sql, "fr")["steps"] for _ in range(2))
+    assert first == second == sandbox.steps_of(sql) > 19_242
