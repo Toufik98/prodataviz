@@ -1,12 +1,13 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import ProgressCard from '@/components/ProgressCard';
 import SqlEditor from '@/components/SqlEditor';
 import { useErrorText } from '@/components/Status';
 import { apiPost } from '@/lib/api';
 import { checkAnswer } from '@/lib/checkAnswer.mjs';
 import { useProgress } from '@/lib/progress';
+import { useDraft } from '@/lib/useDraft';
 import { useRuns } from '@/lib/useRuns';
 import { useTranslations, useLocale } from 'next-intl';
 import {
@@ -275,7 +276,7 @@ function Practice({ lesson, lang, onSolved, onNext }) {
     const errorText = useErrorText();
     const { prompt, hint, solution, startSql, limit, sortedBy } = lesson.practice;
 
-    const sql = useRef(startSql);
+    const draft = useDraft(`lecon-${lesson.id}`, startSql);
     const [resets, setResets] = useState(0);
     const [result, setResult] = useState(null);
     const [error, setError] = useState(null);
@@ -302,7 +303,7 @@ function Practice({ lesson, lang, onSolved, onNext }) {
     });
 
     const reset = () => {
-        sql.current = startSql;
+        draft.reset();
         setResets(resets + 1); // a new editor
         setResult(null);
         setError(null);
@@ -330,14 +331,14 @@ function Practice({ lesson, lang, onSolved, onNext }) {
                 <SqlEditor
                     key={resets}
                     height="180px"
-                    initial={startSql}
-                    onChange={text => { sql.current = text; }}
+                    initial={draft.initial}
+                    onChange={draft.save}
                     onRun={run}
                 />
             </div>
 
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
-                <button className="btn btn-primary btn-sm" onClick={() => run(sql.current)} disabled={loading}>
+                <button className="btn btn-primary btn-sm" onClick={() => run(draft.text.current)} disabled={loading}>
                     {loading
                         ? <><Loader2 size={14} className="animate-spin" /> {t('checking')}</>
                         : <><Play size={14} /> {t('submit_answer')}</>}

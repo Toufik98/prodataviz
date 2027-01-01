@@ -470,6 +470,85 @@ test.describe('the editor', () => {
     });
 });
 
+test.describe('a delivery while a page is open', () => {
+    const isScript = url => url.pathname.startsWith(`${BASE}/_next/static/`) && url.pathname.endsWith('.js');
+
+    /** The scripts that the page of the challenges needs and that the one of the rankings does not have. */
+    async function scriptsOfChallenges(browser, baseURL) {
+        const lists = [];
+        for (const path of ['classements/', 'defis/']) {
+            const context = await browser.newContext({ baseURL });
+            const page = await context.newPage();
+            await open(page, `fr/${path}`);
+            lists.push(await page.evaluate(() => [...document.querySelectorAll('script[src]')].map(s => new URL(s.src).pathname)));
+            await context.close();
+        }
+        const own = lists[1].filter(path => !lists[0].includes(path));
+        expect(own.length).toBeGreaterThan(0);
+        return own;
+    }
+
+    test('opens a challenge from the list without asking for another file', async ({ page }) => {
+        await open(page, 'fr/defis/');
+        await expect(page.getByRole('button', { name: /Lister les académies/ })).toBeVisible();
+        await page.waitForLoadState('networkidle');
+        await page.route(isScript, r => r.fulfill({ status: 404, body: '' }));
+        await page.getByRole('button', { name: /Lister les académies/ }).click();
+        await expect(page.locator('.monaco-editor').first()).toBeVisible({ timeout: 20000 });
+    });
+
+    for (const lasting of [false, true]) {
+        test(`a missing file reloads the page once, ${lasting ? 'then says it' : 'and loses nothing'}`, async ({ page, browser, baseURL }) => {
+            test.slow();
+            const gone = await scriptsOfChallenges(browser, baseURL);
+            await open(page, 'fr/defis/?defi=1');
+            await answer(page, 'SELECT id, nom FROM academie ORDER BY nom');
+            await expect(page.getByText('Résultat CORRECT')).toBeVisible();
+            await page.evaluate(() => window.monaco.editor.getEditors()[0].setValue('SELECT 1 -- à finir'));
+
+            let missing = true, loads = 0;
+            await page.route(url => gone.includes(url.pathname), r => (missing ? r.fulfill({ status: 404, body: '' }) : r.continue()));
+            await open(page, 'fr/classements/');
+            page.on('request', r => {
+                if (!r.isNavigationRequest()) return;
+                loads++;
+                missing = lasting;
+            });
+            await page.getByRole('link', { name: 'Défis SQL' }).click();
+
+            if (lasting) {
+                const message = page.getByRole('alert').filter({ hasText: "La page n'a pas pu s'afficher." });
+                await expect(message).toBeVisible({ timeout: 20000 });
+                await page.waitForTimeout(3000);
+                expect(loads).toBe(1); // no loop
+                await expect(page.getByText('Application error')).toHaveCount(0);
+                await message.getByRole('button', { name: 'Recharger' }).click();
+                await expect.poll(() => loads).toBe(2);
+                await expect(message).toBeVisible({ timeout: 20000 });
+                await page.waitForTimeout(1000);
+                expect(loads).toBe(2);
+                await page.unrouteAll();
+                await message.getByRole('button', { name: 'Recharger' }).click();
+            }
+            await expect(page).toHaveURL(/\/fr\/defis\/$/);
+            const challenge = page.getByRole('button', { name: /Lister les académies/ });
+            await expect(challenge).toContainText('Résolu', { timeout: 20000 });
+            expect(loads).toBe(lasting ? 3 : 1);
+            await challenge.click();
+            await expect(page.locator('.monaco-editor').first()).toBeVisible({ timeout: 20000 });
+            expect(await page.evaluate(() => window.monaco.editor.getEditors()[0].getValue())).toBe('SELECT 1 -- à finir');
+        });
+    }
+});
+
+test('the logo is resized once, then comes from the cache', async ({ request }) => {
+    const html = await (await request.get(`${BASE}/fr/`)).text();
+    const [, src] = html.match(/src="([^"]*_next\/image[^"]*)"/);
+    expect(decodeURIComponent(src)).toContain('/static/media/');
+    await request.get(src.replaceAll('&amp;', '&'));
+    await expect.poll(async () => (await request.get(src.replaceAll('&amp;', '&'))).headers()['x-nextjs-cache']).toBe('HIT');
+});
+
 test.describe('lessons', () => {
     const DISC16 = "FROM statistique s JOIN etablissement e ON s.id_etablissement = e.id JOIN discipline d ON s.code_discipline = d.code JOIN enquete q ON s.id_enquete = q.id WHERE s.code_discipline = 'disc16'";
     const COUNTS = 'SELECT id_academie, COUNT(*) AS nb FROM etablissement GROUP BY id_academie';

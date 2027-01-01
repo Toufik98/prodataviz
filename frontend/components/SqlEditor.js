@@ -1,15 +1,13 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import dynamic from 'next/dynamic';
+import Editor, { loader } from '@monaco-editor/react';
 import { useTranslations } from 'next-intl';
 
 // The browser takes the editor from this address: keep the version of `monaco-editor` in package-lock.json.
 const MONACO = 'https://cdn.jsdelivr.net/npm/monaco-editor@0.58.0/min/vs';
-const Editor = dynamic(() => import('@monaco-editor/react').then(({ default: Editor, loader }) => {
-    loader.config({ paths: { vs: MONACO } });
-    return Editor;
-}), { ssr: false });
+// Part of the page, not loaded on demand: a page opened before a delivery would ask for a file that no longer exists.
+loader.config({ paths: { vs: MONACO } });
 
 /**
  * The SQL editor. It owns its text: `initial` is only the first one, and `onChange` tells each new one at once.

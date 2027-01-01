@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { Bar, Line, Doughnut } from 'react-chartjs-2';
 import { useTranslations, useLocale } from 'next-intl';
 import { Star, Target, Lightbulb, Play, Loader2, XCircle, CheckCircle2, LockOpen, BarChart3 } from 'lucide-react';
@@ -10,6 +10,7 @@ import { LoadError, Loading, useErrorText } from '@/components/Status';
 import { apiPost } from '@/lib/api';
 import { COLORS, GRID, LEGEND, TOOLTIP } from '@/lib/charts';
 import { useProgress } from '@/lib/progress';
+import { useDraft } from '@/lib/useDraft';
 import { useApi } from '@/lib/useApi';
 import { useQueryState } from '@/lib/useQueryState';
 import { useRuns } from '@/lib/useRuns';
@@ -152,7 +153,7 @@ function Solution({ id, locale }) {
 function Challenge({ detail, locale, onSolved }) {
     const t = useTranslations('Defis');
     const errorText = useErrorText();
-    const sql = useRef(t('comment_default'));
+    const draft = useDraft(`defi-${detail.id}`, t('comment_default'));
     const [result, setResult] = useState(null);
     const [error, setError] = useState(null);
     const [showHints, setShowHints] = useState(0);
@@ -211,12 +212,12 @@ function Challenge({ detail, locale, onSolved }) {
             {/* Editor */}
             <div className="editor-box">
                 <div className="editor-toolbar">
-                    <button type="button" className="btn btn-primary btn-sm" onClick={() => submit(sql.current)} disabled={loading}>
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => submit(draft.text.current)} disabled={loading}>
                         {loading ? <Loader2 size={16} className="animate-spin" /> : <Play size={16} />}
                         {loading ? t('btn_submitting') : t('btn_submit')}
                     </button>
                 </div>
-                <SqlEditor height="250px" initial={t('comment_default')} onChange={text => { sql.current = text; }} onRun={submit} />
+                <SqlEditor height="250px" initial={draft.initial} onChange={draft.save} onRun={submit} />
             </div>
 
             {error && (

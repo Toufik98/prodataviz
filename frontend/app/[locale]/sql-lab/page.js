@@ -1,10 +1,11 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { apiPost } from '@/lib/api';
 import { useApi } from '@/lib/useApi';
 import SqlEditor from '@/components/SqlEditor';
 import { LoadError, Loading, useErrorText } from '@/components/Status';
+import { useDraft } from '@/lib/useDraft';
 import { useFormats } from '@/lib/useFormats';
 import { useRuns } from '@/lib/useRuns';
 import { useTranslations, useLocale } from 'next-intl';
@@ -29,7 +30,7 @@ ORDER BY s.salaire_net_median DESC
 LIMIT 10;`;
 
     const schema = useApi('/api/sql/schema');
-    const sql = useRef(DEFAULT_SQL);
+    const draft = useDraft('atelier', DEFAULT_SQL);
     const [result, setResult] = useState(null);
     const [explain, setExplain] = useState(null);
     const [error, setError] = useState(null);
@@ -114,7 +115,7 @@ LIMIT 10;`;
                 {/* Editor + Results */}
                 <div className="editor-area">
                     <div className="editor-toolbar">
-                        <button className="btn btn-primary btn-sm" style={{ display: 'flex', alignItems: 'center', gap: '6px' }} onClick={() => executeQuery(sql.current)} disabled={loading}>
+                        <button className="btn btn-primary btn-sm" style={{ display: 'flex', alignItems: 'center', gap: '6px' }} onClick={() => executeQuery(draft.text.current)} disabled={loading}>
                             {loading ? <Loader2 size={16} className="animate-spin" /> : <Play size={16} />} {loading ? t('btn_executing') : t('btn_execute')}
                         </button>
                         <button className="btn btn-secondary btn-sm" style={{ display: 'flex', alignItems: 'center', gap: '6px' }} onClick={() => setActiveTab('explain')}>
@@ -126,7 +127,7 @@ LIMIT 10;`;
                     </div>
 
                     <div className="editor-wrapper">
-                        <SqlEditor height="280px" initial={DEFAULT_SQL} onChange={text => { sql.current = text; }} onRun={executeQuery} />
+                        <SqlEditor height="280px" initial={draft.initial} onChange={draft.save} onRun={executeQuery} />
                     </div>
 
                     {/* Results Area */}
