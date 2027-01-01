@@ -20,6 +20,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 from ..answers import is_correct, why_refused
 from ..database import get_db
+from ..models import Base
 from ..sandbox import clean, run, steps_of
 from ..schemas import SqlQuery
 
@@ -46,7 +47,7 @@ def grade_of(score: int) -> str:
 
 
 def read_plan(sql: str, plan: list, lang: str) -> list:
-    """What an EXPLAIN QUERY PLAN says, as (kind, points it is worth in the workshop, text). Kind "good" is not a cost."""
+    """What an EXPLAIN QUERY PLAN says, as (kind, points it is worth in the workshop, text). Kinds "good", "unused" and "built" cost nothing."""
     sql = re.sub(r"'[^']*'", "''", sql)  # a word inside a text is not SQL
     sql = re.sub(r'["`\[](\w+)["`\]]', r"\1", sql)
     large = re.search(rf"\b{LARGE_TABLE}\b", sql, re.IGNORECASE)
@@ -60,6 +61,12 @@ def read_plan(sql: str, plan: list, lang: str) -> list:
         alias = re.search(rf"(?:\b(?:FROM|JOIN)|,)\s*(?:main\.)?(\w+)\s+(?:AS\s+)?{re.escape(name)}\b", sql, re.IGNORECASE)
         name = (alias.group(1) if alias else name).lower()
         return name if name in TABLES else None
+
+    def unused(name):
+        """Nothing in the query names this table, nor one of its columns: no condition can link it to the others."""
+        columns = "|".join(Base.metadata.tables[table(name)].columns.keys())
+        named = rf"\b{name}\.|(?<![.\w])(?:{columns})\b|\bNATURAL\b|(?:\bSELECT|\bDISTINCT|,)\s*\*[^()]*\b{table(name)}\b"
+        return not re.search(named, re.sub(r"\bAS\s+\w+", "", sql, flags=re.IGNORECASE), re.IGNORECASE)
 
     # The tables read one inside the other, and how many of them are read whole, by the step they belong to.
     loops, whole = {}, Counter()
@@ -84,9 +91,18 @@ def read_plan(sql: str, plan: list, lang: str) -> list:
                 say("scan", 0 if "USING" in detail else 25,
                     f"❌ Lecture complète de `{LARGE_TABLE}` → filtrez sur une colonne indexée, si la question ne porte pas sur toutes les lignes",
                     f"❌ The whole `{LARGE_TABLE}` table is read → filter on an indexed column, unless the question is about every row")
+        loop = re.match(r"(?:SCAN|SEARCH) (\w+)", detail)  # not a subquery: its name is in parentheses
+        name = loop and table(loop.group(1))
+        if name and len(loops[step["parent"]]) > 1 and "?" not in detail and unused(loop.group(1)):
+            say("unused", 0, f"⚠️ Produit cartésien : rien ne relie `{name}` aux autres tables, ses lignes multiplient les leurs → ajoutez la condition du JOIN, ou retirez cette table",
+                f"⚠️ Cartesian product: nothing links `{name}` to the other tables, its rows multiply theirs → add the JOIN condition, or remove this table")
         if detail.startswith("CORRELATED") and large:
             say("correlated", 10, "⚠️ Sous-requête recalculée pour chaque ligne → calculez-la une seule fois, avec un JOIN, un WITH ou une fenêtre",
                 "⚠️ Subquery run again for each row → compute it once, with a JOIN, a WITH or a window function")
+
+        if name == LARGE_TABLE and "USING AUTOMATIC" in detail and any("LEFT-JOIN" in other["detail"] for other in plan):
+            say("built", 0, f"❌ Toute la table `{LARGE_TABLE}` est lue pour créer un index temporaire → LEFT JOIN impose l'ordre des tables : avec JOIN, SQLite peut partir de celle que le WHERE filtre",
+                f"❌ The whole `{LARGE_TABLE}` table is read to build a temporary index → LEFT JOIN imposes the order of the tables: with JOIN, SQLite can start from the one that the WHERE filters")
 
         index = re.search(r"USING (COVERING )?INDEX (\w+)", detail)
         if index and index.group(1):
@@ -159,7 +175,8 @@ def score_answer(sql: str, plan: list, steps: int, reference: str, reference_pla
     found = read_plan(sql, plan, lang)
     feedback = [text for kind, _, text in found if kind == "good"]
     if score == 100:
-        feedback = feedback or ["✅ Requête bien optimisée !" if lang == "fr" else "✅ Query well optimized!"]
+        # On small tables, a product costs nothing: it is told, not punished.
+        feedback = [text for kind, _, text in found if kind == "unused"] + feedback or ["✅ Requête bien optimisée !" if lang == "fr" else "✅ Query well optimized!"]
     else:
         def count(n):
             return f"{n:,}" if lang != "fr" else f"{n:,}".replace(",", "\u202f")
@@ -176,7 +193,7 @@ def score_answer(sql: str, plan: list, steps: int, reference: str, reference_pla
             return texts[sum(kind in kinds for kind in usual):]
 
         # The strongest reason only. A sort reads its rows once more: it cannot explain a large ratio.
-        why = more("product", "correlated") or more("scan") or (more("sort") if ratio <= 20 else [])
+        why = more("product", "correlated") or more("scan") or (more("sort") if ratio <= 20 else []) or more("built")
         unknown = ("⚠️ Le plan de votre requête ne montre pas la cause : comparez-la à la solution" if lang == "fr" else
                    "⚠️ The plan of your query does not show the cause: compare it with the solution")
         feedback = [work, *(why or [unknown]), *feedback]
