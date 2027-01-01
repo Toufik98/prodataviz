@@ -97,6 +97,13 @@ def counts_totals_twice(challenge: dict, user_rows: list, query) -> bool:
     return is_correct(mixed, user_rows, query)
 
 
+def groups_by_name(challenge: dict, user_rows: list, query) -> bool:
+    """The answer is the one the solution gives when it takes two universities of the same name for one."""
+    if "by_name" not in challenge:
+        return False
+    return is_correct({**challenge, "optimal_query": challenge["optimal_query"].replace(*challenge["by_name"])}, user_rows, query)
+
+
 def other_rounding(user: list, expected: list):
     """The digits the question asks for, if the values are those of the solution with more or fewer of them."""
     if not all(isinstance(v, (int, float)) for v in user + expected):
@@ -132,8 +139,11 @@ def why_refused(challenge: dict, columns: list, user_rows: list, truncated: bool
     def unknown(rows):
         return sum((Counter(column(user, c)) - Counter(column(rows, c))).total() for c in range(len(names)))
 
-    # Of the accepted answers, the closest one.
-    expected = min(answers, key=lambda rows: (len(rows) != len(user), unknown(rows))) if user else answers[0]
+    def short(value):
+        return "NULL" if value is None else f"{value}"[:60]
+
+    # Of the accepted answers with as many rows, the closest one. Else the solution.
+    expected = min((rows for rows in answers if len(rows) == len(user)), key=unknown, default=answers[0])
     if not user:
         return say("Votre requête ne renvoie aucune ligne. Vérifiez vos filtres et vos jointures.",
                    "Your query returns no row. Check your filters and your joins.")
@@ -145,17 +155,30 @@ def why_refused(challenge: dict, columns: list, user_rows: list, truncated: bool
                    "Écartez les totaux avec est_total = 0.",
                    "Your result mixes the domain totals with their details: the same graduates count twice. "
                    "Leave the totals out with est_total = 0.")
+    if groups_by_name(challenge, user_rows, query):
+        return say("Vous avez regroupé par nom, mais certaines universités de même nom ont deux codes : elles comptent séparément. Regroupez par e.id.",
+                   "You grouped by name, but some universities with the same name have two codes: they count separately. Group by e.id.")
     if "sorted_by" in challenge and is_correct({**challenge, "sorted_by": None}, user_rows, query):
         name = names[challenge["sorted_by"]]
         return say(f"Les lignes sont les bonnes, mais pas dans l'ordre demandé. Relisez le tri de la question : il porte sur « {name} ».",
                    f"These are the right rows, but not in the requested order. Read the sort in the question again: it is on \"{name}\".")
 
+    def types(values):
+        return {"text" if isinstance(v, str) else "number" for v in values if v is not None}
+
     for c, name in enumerate(names):
+        given, wanted = types(column(user, c)), types(column(expected, c))
+        if given == {"text"} and wanted == {"number"}:
+            return say(f"« {name} » contient du texte, la question attend un nombre. Évitez printf() et CAST(… AS TEXT) ; ROUND() garde un nombre.",
+                       f"\"{name}\" holds text, the question expects a number. Avoid printf() and CAST(… AS TEXT); ROUND() keeps a number.")
+        if given == {"number"} and wanted == {"text"}:
+            return say(f"« {name} » contient des nombres, la question attend du texte, comme dans la table.",
+                       f"\"{name}\" holds numbers, the question expects text, as in the table.")
         found, right = Counter(column(user, c)), column(expected, c)
         value, times = found.most_common(1)[0]
         if times > 1 and isinstance(value, str) and len(set(right)) == len(right):
-            return say(f"« {value} » revient {times} fois dans « {name} » : chaque valeur y est attendue une seule fois.",
-                       f"\"{value}\" appears {times} times in \"{name}\": each value is expected only once there.")
+            return say(f"« {short(value)} » revient {times} fois dans « {name} » : chaque valeur y est attendue une seule fois.",
+                       f"\"{short(value)}\" appears {times} times in \"{name}\": each value is expected only once there.")
     if len(user) != len(expected):
         more = len(user) > len(expected)
         return say(f"Votre résultat a {rows_(len(user))}, la question en demande {len(expected)}. "
@@ -175,7 +198,7 @@ def why_refused(challenge: dict, columns: list, user_rows: list, truncated: bool
         else:
             unexpected = list((Counter(mine) - Counter(right)).elements())
         if unexpected:
-            example = "NULL" if unexpected[0] is None else str(unexpected[0])[:60]
+            example = short(unexpected[0])
             return say(f"Le nombre de lignes est bon, mais « {name} » contient des valeurs inattendues, par exemple {example}. Vérifiez vos filtres et votre calcul.",
                        f"The number of rows is right, but \"{name}\" holds unexpected values, for example {example}. Check your filters and your calculation.")
     return say("Chaque valeur existe bien, mais pas dans ces lignes. Vérifiez vos jointures, vos regroupements et les lignes répétées.",

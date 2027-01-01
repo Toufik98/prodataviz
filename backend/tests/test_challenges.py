@@ -163,7 +163,38 @@ COLUMNS, ORDER, ROWS, TWICE, ROUNDING, VALUES, TOGETHER = (
     "colonne", "pas dans l'ordre demandé. Relisez le tri", "la question en demande", "une seule fois", "arrondi", "valeurs inattendues", "mais pas dans ces lignes")
 
 
+BY_NAME = {8: ("GROUP BY e.id, e.nom", "GROUP BY e.nom"), 14: ("GROUP BY s.id_etablissement, e.nom,", "GROUP BY e.nom,")}
+
+
+def test_names_with_two_codes(api):
+    rows = api.post("/sql/execute", json={"sql": "SELECT nom FROM etablissement GROUP BY nom HAVING COUNT(*) > 1"}).json()
+    assert rows["row_count"] == 5  # as the hints say
+    for id_, change in BY_NAME.items():
+        r = submit(api, id_, solution(id_, change))
+        assert not r["correct"] and "Vous avez regroupé par nom" in r["message"] and "filtre" not in r["message"]
+        assert "You grouped by name" in submit(api, id_, solution(id_, change), "en")["message"]
+        challenge = api.get(f"/sql/challenges/{id_}").json(), api.get(f"/sql/challenges/{id_}", params={"lang": "en"}).json()
+        assert "identifiée par son code" in challenge[0]["question"] and "identified by its code" in challenge[1]["question"]
+        assert any("par e.id" in h for h in challenge[0]["hints"]) and any("by e.id" in h for h in challenge[1]["hints"])
+    # 6 wants the opposite, and says so.
+    six = api.get("/sql/challenges/6").json()
+    assert "Chaque nom n'apparaît qu'une fois" in six["question"] and any("par e.nom et non par e.id" in h for h in six["hints"])
+
+
+def test_the_counts_shown_agree_with_the_reason(api):
+    ranks = solution(13, (TOP3[0], "DENSE_RANK()"))
+    r = submit(api, 13, ranks)
+    assert f"{r['user_row_count']} lignes, la question en demande {r['expected_row_count']}" in r["message"]
+    r = submit(api, 13, solution(13, (TOP3[0], "RANK()")))
+    assert r["correct"] and r["user_row_count"] == r["expected_row_count"]
+
+
 @pytest.mark.parametrize("id_, sql, reason", [
+    # A right number written as text, and the other way round
+    (17, solution(17, ("ROUND(AVG(s.taux_insertion), 1)", "printf('%.1f', AVG(s.taux_insertion))")), "taux_moyen\u00a0» contient du texte"),
+    (4, "SELECT CAST(MAX(salaire_net_median) AS TEXT) FROM statistique", "attend un nombre"),
+    (17, solution(17, ("SELECT q.annee", "SELECT CAST(q.annee AS INT)")), "attend du texte"),
+    (1, f"SELECT id, '{'x' * 300}' FROM academie", "«\u00a0" + "x" * 60 + "\u00a0» revient"),
     # The question asks for an order
     (1, "SELECT id, nom FROM academie ORDER BY nom DESC", ORDER),
     (1, "SELECT id, nom FROM academie ORDER BY id DESC", ORDER),
