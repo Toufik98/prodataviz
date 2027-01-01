@@ -109,7 +109,7 @@ def other_rounding(user: list, expected: list):
 def why_refused(challenge: dict, columns: list, user_rows: list, truncated: bool, query, lang: str = "fr") -> str:
     """What to look at first in an answer that is not correct. Never the solution, nor a value taken from it."""
     def say(fr, en):
-        return fr if lang == "fr" else en
+        return fr.replace("« ", "«\u00a0").replace(" »", "\u00a0»") if lang == "fr" else en
 
     def rows_(n):
         return say(f"{n} ligne{'s' * (n > 1)}", f"{n} row{'s' * (n != 1)}")
