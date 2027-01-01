@@ -11,8 +11,12 @@ const Editor = dynamic(() => import('@monaco-editor/react').then(({ default: Edi
     return Editor;
 }), { ssr: false });
 
-/** The SQL editor. Ctrl+Enter gives `onRun` the text, which `value` may not hold yet; Tab moves on to the next control instead of being trapped. */
-export default function SqlEditor({ value, onChange, onRun, height }) {
+/**
+ * The SQL editor. It owns its text: `initial` is only the first one, and `onChange` tells each new one at once.
+ * Never give the text back through React: it comes a little late and erases the letters typed meanwhile.
+ * For another text, change the `key`. Ctrl+Enter gives `onRun` the text; Tab moves on to the next control.
+ */
+export default function SqlEditor({ initial, onChange, onRun, height }) {
     const t = useTranslations('SqlLab');
     // The editor keeps the function it received first: it reads the current one here.
     const run = useRef(onRun);
@@ -22,7 +26,7 @@ export default function SqlEditor({ value, onChange, onRun, height }) {
         <Editor
             height={height}
             defaultLanguage="sql"
-            value={value}
+            defaultValue={initial}
             onChange={text => onChange(text || '')}
             onMount={(editor, monaco) => editor.addAction({
                 id: 'execute-query',

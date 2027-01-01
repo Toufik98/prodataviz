@@ -183,7 +183,12 @@
     "correct": "Well done!",
     "correct_msg": "Your query returns the expected results. Move on to the next lesson!",
     "incorrect": "Not quite...",
-    "incorrect_msg": "Your result doesn't match. Check the returned columns and data.",
+    "why_columns": "The exercise asks for {expected, plural, one {# column} other {# columns}}: {names}. Your result has {count}.",
+    "why_column_order": "Your columns are not in the requested order: {names}.",
+    "why_empty": "Your query returns no row. Check your filters and your joins.",
+    "why_rows": "Your result has {count, plural, one {# row} other {# rows}}, the exercise asks for {expected}. Check your filters and your joins.",
+    "why_values": "The number of rows is right, but not what they hold. This row is not expected: {example}.",
+    "why_order": "These are the right rows, but not in the requested order. Read the sort in the exercise again: it is on {names}.",
     "next_lesson": "Next lesson",
     "your_result": "Your result",
     "erase": "Erase my progress",
@@ -291,6 +296,7 @@
     "scope": "{year}, {situation}, {diploma}. At least 30 respondents.",
     "excluded": "{count, plural, =0 {No fragile row left out.} one {# fragile row left out.} other {# fragile rows left out.}}",
     "out_of": "Top {shown} values out of {total}.",
+    "ties": "{count, plural, one {# more row equals} other {# more rows equal}} the last one shown.",
     "empty": "No value to rank for this choice."
   }
 }

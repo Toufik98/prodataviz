@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
+import { checkAnswer } from '../lib/checkAnswer.mjs';
 import { comparisonSeries, universityNames, wrapLabel } from '../lib/survey.mjs';
 
 const BASE = '/projects/prodataviz';
@@ -40,8 +41,8 @@ test.describe('links', () => {
     for (const locale of ['fr', 'en']) {
         test(`nothing is wider than the screen in ${locale}, from 360 to 1440 px`, async ({ page }) => {
             test.slow();
-            const wide = [];
-            for (const path of [...PAGES, 'defis/?defi=7', 'explorer/?fragiles=1']) {
+            const wide = []; // the first five: each one is waited for, and the test must end to name them
+            pages: for (const path of [...PAGES, 'defis/?defi=7', 'explorer/?fragiles=1']) {
                 await open(page, `${locale}/${path}`);
                 await settled(page);
                 for (const width of [1440, 1280, 768, 360]) {
@@ -54,6 +55,7 @@ test.describe('links', () => {
                         if (extra <= 0) break;
                     }
                     if (extra > 0) wide.push(`${path} at ${width}: ${extra} px`);
+                    if (wide.length === 5) break pages;
                 }
             }
             expect(wide).toEqual([]);
@@ -143,6 +145,7 @@ test.describe('charts', () => {
         await page.route('**/api/etablissements', r => r.fulfill({ status: 503, body: 'down' }));
         await open(page, 'fr/comparer/');
         await expect(page.locator('canvas')).toHaveCount(2);
+        await expect(page.locator('.chip')).toHaveText(['Lille', 'Aix-Marseille', 'Strasbourg']);
         await expect.poll(() => page.evaluate(() => window.drawn.texts.length)).toBeGreaterThan(20);
         const drawn = await page.evaluate(() => window.drawn.texts.map(({ text }) => String(text)));
         expect(drawn).not.toContain('undefined');
@@ -355,6 +358,30 @@ test.describe('explorer', () => {
     });
 });
 
+test('nothing is hidden or cut in the menu, the lessons and the workshop, on a small laptop', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    for (const locale of ['fr', 'en']) {
+        await open(page, `${locale}/apprendre-sql/`);
+        const about = page.getByRole('link', { name: locale === 'fr' ? 'À propos' : 'About' });
+        expect(await about.evaluate(link => {
+            const { top, bottom, left } = link.getBoundingClientRect();
+            return [top + 1, bottom - 1].every(y => link.contains(document.elementFromPoint(left + 30, y)));
+        }), locale).toBe(true);
+        expect(await page.locator('.learn-lesson-title').evaluateAll(titles => titles.filter(t => t.scrollWidth > t.clientWidth).map(t => t.textContent))).toEqual([]);
+    }
+    await open(page, 'fr/sql-lab/');
+    await expect(page.locator('.row-count')).toHaveCount(7);
+    expect(await page.locator('.schema-table-name').evaluateAll(buttons => buttons.filter(b => b.scrollWidth > b.clientWidth).map(b => b.textContent))).toEqual([]);
+});
+
+test('equal values share a rank, and the page says how many are not shown', async ({ page }) => {
+    await open(page, 'fr/classements/');
+    const card = page.locator('.chart-container').filter({ hasText: "15 premières valeurs" }).last();
+    await expect(card).toContainText('11 autres lignes sont à égalité avec la dernière montrée.');
+    await card.getByText('Voir les valeurs').click();
+    await expect(card.getByRole('row').nth(15).getByRole('cell').first()).toHaveText('1');
+});
+
 test('the paragraphs of a lesson stay apart', async ({ page }) => {
     await open(page, 'fr/apprendre-sql/');
     await expect(page.locator('.learn-theory').first()).toHaveCSS('white-space', 'pre-line');
@@ -374,7 +401,130 @@ for (const path of ['sql-lab/', 'defis/?defi=1', 'apprendre-sql/']) {
     });
 }
 
+/** Puts a query in the editor of the page, and runs it. */
+async function answer(page, sql) {
+    await expect(page.locator('.monaco-editor').first()).toBeVisible({ timeout: 20000 }); // Monaco comes from its CDN
+    await page.evaluate(text => window.monaco.editor.getEditors()[0].setValue(text), sql);
+    await page.locator('.monaco-editor').first().click();
+    await page.keyboard.press('ControlOrMeta+Enter');
+}
+
+test.describe('the editor', () => {
+    const TYPED = 'SELECT nom, id FROM academie WHERE id IS NOT NULL ORDER BY nom DESC LIMIT 12';
+
+    for (const path of ['sql-lab/', 'defis/?defi=1', 'apprendre-sql/']) {
+        test(`keeps every letter typed at 60 ms per key on a slow machine, on ${path}`, async ({ page }) => {
+            test.slow();
+            await open(page, `fr/${path}`);
+            const editor = page.locator('.monaco-editor').first();
+            await expect(editor).toBeVisible({ timeout: 20000 });
+            await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: 4 });
+            await editor.click();
+            await page.keyboard.press('ControlOrMeta+A');
+            await page.keyboard.type(TYPED, { delay: 60 });
+            const sent = page.waitForRequest(r => r.method() === 'POST' && r.url().includes('/api/sql/'));
+            await page.keyboard.press('ControlOrMeta+Enter');
+            expect((await sent).postDataJSON().sql).toBe(TYPED);
+            expect(await page.evaluate(() => window.monaco.editor.getEditors()[0].getValue())).toBe(TYPED);
+        });
+    }
+
+    test('stays empty once emptied, and starts again on request', async ({ page }) => {
+        await open(page, 'fr/apprendre-sql/');
+        const editor = page.locator('.monaco-editor').first();
+        await expect(editor).toBeVisible({ timeout: 20000 });
+        const text = () => page.evaluate(() => window.monaco.editor.getEditors()[0]?.getValue());
+        expect(await text()).toBe('SELECT ');
+        await editor.click();
+        await page.keyboard.press('ControlOrMeta+A');
+        await page.keyboard.press('Delete');
+        await page.waitForTimeout(300);
+        expect(await text()).toBe('');
+        await page.keyboard.type('SELECT code, nom FROM domaine', { delay: 20 });
+        const sent = page.waitForRequest(r => r.method() === 'POST');
+        await page.getByRole('button', { name: 'Vérifier ma réponse' }).click(); // the button sends the same text
+        expect((await sent).postDataJSON().sql).toBe('SELECT code, nom FROM domaine');
+        await expect(page.getByText('Votre requête retourne les bons résultats.')).toBeVisible();
+        await page.getByRole('button', { name: 'Réinitialiser' }).click();
+        await expect.poll(text).toBe('SELECT ');
+        await page.getByRole('button', { name: /WHERE — Filtrer les données/ }).click();
+        await expect.poll(text).toBe('SELECT code, nom\nFROM discipline\nWHERE ');
+    });
+
+    test('a query sent during another one runs right after', async ({ page }) => {
+        const received = [];
+        let free;
+        const held = new Promise(resolve => { free = resolve; });
+        await page.route('**/api/sql/execute**', async route => {
+            received.push(route.request().postDataJSON().sql);
+            if (received.length === 1) await held;
+            await route.continue();
+        });
+        await open(page, 'fr/sql-lab/');
+        for (const sql of ['SELECT 1', 'SELECT 2', 'SELECT 3 AS dernier']) await answer(page, sql);
+        expect(received).toEqual(['SELECT 1']);
+        free();
+        await expect(page.getByRole('columnheader', { name: 'dernier' })).toBeVisible();
+        expect(received).toEqual(['SELECT 1', 'SELECT 3 AS dernier']); // one at a time, the last one asked
+        await expect(page.getByRole('button', { name: 'Exécuter' })).toBeEnabled();
+    });
+});
+
+test.describe('lessons', () => {
+    const DISC16 = "FROM statistique s JOIN etablissement e ON s.id_etablissement = e.id JOIN discipline d ON s.code_discipline = d.code JOIN enquete q ON s.id_enquete = q.id WHERE s.code_discipline = 'disc16'";
+    const COUNTS = 'SELECT id_academie, COUNT(*) AS nb FROM etablissement GROUP BY id_academie';
+    const RANKED = "SELECT a.nom, COUNT(e.id), RANK() OVER (ORDER BY COUNT(e.id) DESC) FROM academie a LEFT JOIN etablissement e ON a.id = e.id_academie GROUP BY a.id";
+    // [lesson, a right answer that is not the solution, a wrong one, why]
+    const cases = [
+        [1, 'SELECT code, nom FROM domaine ORDER BY nom', 'SELECT nom, code FROM domaine', "pas dans l'ordre demandé : code, nom"],
+        [2, "SELECT code, nom FROM discipline WHERE code_domaine = 'STS' ORDER BY nom DESC", "SELECT code, nom FROM discipline WHERE code_domaine = 'DEG'", 'Votre résultat a'],
+        [3, 'SELECT annee, situation, diplome FROM enquete ORDER BY annee DESC, diplome, situation LIMIT 10', 'SELECT annee, situation, diplome FROM enquete LIMIT 10', 'il porte sur annee'],
+        [5, `${COUNTS} ORDER BY nb DESC, id_academie DESC`, COUNTS, 'il porte sur nb'],
+        [6, `${COUNTS} HAVING nb > 5 ORDER BY nb DESC, id_academie DESC`, `${COUNTS} HAVING nb >= 5 ORDER BY nb DESC`, 'Votre résultat a'],
+        [8, `SELECT e.nom, d.nom, q.annee ${DISC16} AND q.annee = '2020' ORDER BY e.nom LIMIT 10`, `SELECT e.nom, d.nom, q.annee ${DISC16} AND q.annee = '2019' LIMIT 10`, "Cette ligne n'est pas attendue"],
+        [10, `${RANKED} ORDER BY a.nom`, RANKED.replace('RANK', 'ROW_NUMBER'), "Cette ligne n'est pas attendue"],
+    ];
+    for (const [id, right, wrong, why] of cases) {
+        test(`lesson ${id} accepts another right answer, and says why a wrong one is refused`, async ({ page }) => {
+            await open(page, 'fr/apprendre-sql/');
+            if (id > 1) await page.locator('.learn-lesson-btn').nth(id - 1).click();
+            await answer(page, right);
+            await expect(page.locator('.learn-feedback-correct')).toBeVisible();
+            await answer(page, wrong);
+            await expect(page.locator('.learn-feedback-wrong')).toContainText(why);
+        });
+    }
+
+    test('an answer is compared with every row the exercise allows', () => {
+        const table = (columns, ...rows) => ({ columns, rows: rows.map(row => Object.fromEntries(columns.map((name, i) => [name, row[i]]))) });
+        const allowed = table(['an', 'nb'], [2020, 3], [2020, 2], [2019, 3], [2018, 1]);
+        const check = (...rows) => checkAnswer(table(['an', 'nb'], ...rows), allowed, { limit: 2, sortedBy: [0] })?.[0] ?? null;
+        expect(check([2020, 2], [2020, 3])).toBe(null);
+        expect(check([2020, 3], [2019, 3])).toBe('why_order'); // not the two most recent
+        expect(check([2020, 3], [2020, 3])).toBe('why_values'); // the same row twice
+        expect(check([2020, 3])).toBe('why_rows');
+        expect(check()).toBe('why_empty');
+        expect(checkAnswer(table(['an'], [2020]), allowed)[0]).toBe('why_columns');
+        expect(checkAnswer(table(['NB', 'an'], [3, 2020]), allowed)[0]).toBe('why_column_order');
+        // Columns named like numbers keep their place, and the last digits of an average do not count.
+        expect(checkAnswer(table(['2', '1'], ['a', 0.1 + 0.2]), table(['x', 'y'], ['a', 0.3]))).toBe(null);
+    });
+});
+
 test.describe('challenges', () => {
+    test('says why an answer is refused, without judging its speed', async ({ page }) => {
+        await open(page, 'fr/defis/?defi=1');
+        await answer(page, 'SELECT nom, id FROM academie ORDER BY nom');
+        await expect(page.getByText("Vos colonnes ne sont pas dans l'ordre demandé : id, nom.")).toBeVisible();
+        await expect(page.getByText('Analyse de votre requête')).toHaveCount(0);
+        await expect(page.getByText('Votre score')).toHaveCount(0);
+        await answer(page, 'SELECT id, nom FROM academie ORDER BY nom DESC');
+        await expect(page.getByText('mais pas dans l\'ordre demandé. Relisez le tri de la question : il porte sur « nom ».')).toBeVisible();
+        await answer(page, 'SELECT id, nom FROM academie ORDER BY nom');
+        await expect(page.getByText('Résultat CORRECT')).toBeVisible();
+        await expect(page.getByText('Analyse de votre requête')).toBeVisible();
+    });
+
     test('shows the query of the solution, before any answer @phone', async ({ page }) => {
         await open(page, 'fr/defis/');
         await page.getByRole('button', { name: /Lister les académies/ }).press('Enter');

@@ -183,7 +183,12 @@
     "correct": "Bravo !",
     "correct_msg": "Votre requête retourne les bons résultats. Passez à la leçon suivante !",
     "incorrect": "Pas tout à fait...",
-    "incorrect_msg": "Votre résultat ne correspond pas. Vérifiez les colonnes et les données retournées.",
+    "why_columns": "L'exercice demande {expected, plural, one {# colonne} other {# colonnes}} : {names}. Votre résultat en a {count}.",
+    "why_column_order": "Vos colonnes ne sont pas dans l'ordre demandé : {names}.",
+    "why_empty": "Votre requête ne renvoie aucune ligne. Vérifiez vos filtres et vos jointures.",
+    "why_rows": "Votre résultat a {count, plural, one {# ligne} other {# lignes}}, l'exercice en demande {expected}. Vérifiez vos filtres et vos jointures.",
+    "why_values": "Le nombre de lignes est bon, mais pas leur contenu. Cette ligne n'est pas attendue : {example}.",
+    "why_order": "Les lignes sont les bonnes, mais pas dans l'ordre demandé. Relisez le tri de l'énoncé : il porte sur {names}.",
     "next_lesson": "Leçon suivante",
     "your_result": "Votre résultat",
     "erase": "Effacer ma progression",
@@ -291,6 +296,7 @@
     "scope": "{year}, {situation}, {diploma}. Au moins 30 répondants.",
     "excluded": "{count, plural, =0 {Aucune ligne fragile écartée.} one {# ligne fragile écartée.} other {# lignes fragiles écartées.}}",
     "out_of": "{shown} premières valeurs sur {total}.",
+    "ties": "{count, plural, one {# autre ligne est} other {# autres lignes sont}} à égalité avec la dernière montrée.",
     "empty": "Aucune valeur à classer pour ce choix."
   }
 }

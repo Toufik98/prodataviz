@@ -1,11 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { apiPost } from '@/lib/api';
 import { useApi } from '@/lib/useApi';
 import SqlEditor from '@/components/SqlEditor';
 import { LoadError, Loading, useErrorText } from '@/components/Status';
 import { useFormats } from '@/lib/useFormats';
+import { useRuns } from '@/lib/useRuns';
 import { useTranslations, useLocale } from 'next-intl';
 import { Database, ClipboardList, Table, Loader2, Play, Activity, AlertCircle, List, Zap, Clock, CheckCircle2, AlertTriangle, TrendingUp, ChevronDown, ChevronRight, Cpu } from 'lucide-react';
 
@@ -28,17 +29,14 @@ ORDER BY s.salaire_net_median DESC
 LIMIT 10;`;
 
     const schema = useApi('/api/sql/schema');
-    const [sql, setSql] = useState(DEFAULT_SQL);
+    const sql = useRef(DEFAULT_SQL);
     const [result, setResult] = useState(null);
     const [explain, setExplain] = useState(null);
     const [error, setError] = useState(null);
-    const [loading, setLoading] = useState(false);
     const [expandedTables, setExpandedTables] = useState({});
     const [activeTab, setActiveTab] = useState('results');
 
-    const executeQuery = async (query = sql) => {
-        if (loading) return;
-        setLoading(true);
+    const [loading, executeQuery] = useRuns(async (query) => {
         setError(null);
         setExplain(null);
         try {
@@ -53,8 +51,7 @@ LIMIT 10;`;
             setResult(null);
             setExplain(null);
         }
-        setLoading(false);
-    };
+    });
 
     const toggleTable = (name) => {
         setExpandedTables(prev => ({ ...prev, [name]: !prev[name] }));
@@ -117,7 +114,7 @@ LIMIT 10;`;
                 {/* Editor + Results */}
                 <div className="editor-area">
                     <div className="editor-toolbar">
-                        <button className="btn btn-primary btn-sm" style={{ display: 'flex', alignItems: 'center', gap: '6px' }} onClick={() => executeQuery()} disabled={loading}>
+                        <button className="btn btn-primary btn-sm" style={{ display: 'flex', alignItems: 'center', gap: '6px' }} onClick={() => executeQuery(sql.current)} disabled={loading}>
                             {loading ? <Loader2 size={16} className="animate-spin" /> : <Play size={16} />} {loading ? t('btn_executing') : t('btn_execute')}
                         </button>
                         <button className="btn btn-secondary btn-sm" style={{ display: 'flex', alignItems: 'center', gap: '6px' }} onClick={() => setActiveTab('explain')}>
@@ -129,7 +126,7 @@ LIMIT 10;`;
                     </div>
 
                     <div className="editor-wrapper">
-                        <SqlEditor height="280px" value={sql} onChange={setSql} onRun={executeQuery} />
+                        <SqlEditor height="280px" initial={DEFAULT_SQL} onChange={text => { sql.current = text; }} onRun={executeQuery} />
                     </div>
 
                     {/* Results Area */}
