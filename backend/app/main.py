@@ -8,6 +8,7 @@ import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_swagger_ui_html
+from fastapi.responses import RedirectResponse
 
 from .routers import academies, statistiques, analytics, sql_lab
 
@@ -56,6 +57,11 @@ def openapi():
 @app.get("/api/docs", include_in_schema=False)
 def docs():
     return get_swagger_ui_html(openapi_url="openapi.json", title=app.title, swagger_favicon_url="data:,")
+
+
+@app.get("/api/docs/", include_in_schema=False)
+def docs_with_a_slash():
+    return RedirectResponse("../docs")  # FastAPI would send to its own address, without the public prefix
 
 
 @app.get("/", tags=["Health"])

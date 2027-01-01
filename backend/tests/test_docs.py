@@ -9,6 +9,12 @@ def test_page_reads_the_description_next_to_it(api):
     assert url == "openapi.json"  # relative: right with and without the public prefix
 
 
+def test_a_slash_at_the_end_leads_to_the_page(api):
+    answer = api.get("/docs/")
+    assert answer.headers["location"] == "../docs"  # relative too, for the same reason
+    assert api.get("/docs/", follow_redirects=True).status_code == 200
+
+
 def test_description(api):
     description = api.get("/openapi.json").json()
     assert "/api/domaines" in description["paths"]

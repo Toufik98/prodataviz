@@ -326,6 +326,17 @@ def test_ranking(get):
     assert r["national"]["valeur"] == 2350 and r["data"][0]["discipline"] == "Informatique"
 
 
+def test_equal_values_share_a_rank_and_the_hidden_ones_are_counted(get):
+    everything = get("/analytics/classement", indicateur="taux_insertion", limit=50)
+    values = [x["valeur"] for x in everything["data"]]
+    first = values.count(values[0])
+    assert 15 < first < 50
+    assert [x["rang"] for x in everything["data"]] == [1 + sum(v > value for v in values) for value in values]
+    shown = get("/analytics/classement", indicateur="taux_insertion", limit=15)
+    assert {x["rang"] for x in shown["data"]} == {1} and shown["ex_aequo_masques"] == first - 15
+    assert get("/analytics/classement", indicateur="taux_insertion", limit=first)["ex_aequo_masques"] == 0
+
+
 @pytest.mark.parametrize("path, field", [("top-salaires", "salaire_net_median"), ("top-insertion", "taux_insertion")])
 def test_former_rankings_keep_their_shape(get, path, field):
     rows = get(f"/analytics/{path}", limit=50, annee="2018")
