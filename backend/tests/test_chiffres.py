@@ -254,7 +254,8 @@ def test_export_holds_the_filtered_rows_the_source_and_the_filters(get):
     notes = [line for line in lines if line.startswith("#")]
     text = "\n".join(notes)
     page = get("/statistiques", limit=1000, **params)
-    for expected in ("Source : ", "data.enseignementsup-recherche.gouv.fr", "annee = 2018", f"situation = {M30}",
+    for expected in ("Source : ", "data.enseignementsup-recherche.gouv.fr", "30 octobre 2023",
+                     "Licence Ouverte v2.0 (Etalab)", "annee = 2018", f"situation = {M30}",
                      "domaine = STS", "niveau = detail", f"Lignes fragiles exclues : {page['fragiles_exclues']}"):
         assert expected in text
     table = list(csv.DictReader(io.StringIO("\n".join(lines[len(notes):])), delimiter=";"))

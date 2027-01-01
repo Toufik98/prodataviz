@@ -33,7 +33,7 @@
 
 ## Pourquoi ProDataViz ?
 
-La plupart des cours de SQL utilisent des données inventées. **ProDataViz** utilise l'enquête d'insertion professionnelle du ministère de l'Enseignement supérieur, publiée sur [data.gouv.fr](https://data.gouv.fr) : 19 603 enregistrements, soit 19 242 lignes par université, discipline et enquête, et 361 lignes nationales.
+La plupart des cours de SQL utilisent des données inventées. **ProDataViz** utilise l'enquête d'insertion professionnelle du ministère de l'Enseignement supérieur, publiée sur [le portail du ministère](https://data.enseignementsup-recherche.gouv.fr/explore/dataset/fr-esr-insertion_professionnelle-master/) : 19 603 enregistrements, soit 19 242 lignes par université, discipline et enquête, et 361 lignes nationales.
 
 <table>
 <tr>
@@ -264,7 +264,9 @@ Les contributions sont les bienvenues ! Voici comment :
 
 ## 📄 Licence
 
-Ce projet est sous licence MIT — voir le fichier [LICENSE](LICENSE) pour plus de détails.
+Le code est sous licence MIT — voir le fichier [LICENSE](LICENSE). Les données du dossier `data/` ne sont pas sous licence MIT : elles viennent du ministère de l'Enseignement supérieur et de la Recherche, sous [Licence Ouverte v2.0 (Etalab)](https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf). Le fichier JSON utilisé par le site est à jour du 30 octobre 2023. Le fichier CSV, gardé pour le projet de 2021-2022, est une version plus ancienne.
+
+Ce projet est indépendant : le ministère ne l'a ni validé ni approuvé.
 
 ---
 
@@ -276,7 +278,7 @@ Ce projet est sous licence MIT — voir le fichier [LICENSE](LICENSE) pour plus 
 ---
 
 <p align="center">
-  <strong>Source des données :</strong> <a href="https://data.gouv.fr">data.gouv.fr</a> — portail open data du gouvernement français
+  <strong>Données :</strong> ministère de l'Enseignement supérieur et de la Recherche, <a href="https://data.enseignementsup-recherche.gouv.fr/explore/dataset/fr-esr-insertion_professionnelle-master/">« Insertion professionnelle des diplômés de Master en universités et établissements assimilés »</a>, mise à jour du 30 octobre 2023, <a href="https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf">Licence Ouverte v2.0 (Etalab)</a>
 </p>
 
 <p align="center">

@@ -5,6 +5,7 @@ import { comparisonSeries, universityNames, wrapLabel } from '../lib/survey.mjs'
 
 const BASE = '/projects/prodataviz';
 const PAGES = ['', 'explorer/', 'classements/', 'comparer/', 'apprendre-sql/', 'sql-lab/', 'defis/', 'schema/', 'a-propos/'];
+const LICENCE = 'https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf';
 const PARIS_1 = '0751717J', PARIS_3 = '0751719L', LORRAINE = '0542493S';
 
 const open = (page, path) => page.goto(`${BASE}/${path}`);
@@ -96,7 +97,15 @@ test.describe('links', () => {
                 await expect(main).toContainText(data.description);
                 await expect(main).toContainText(source.description);
                 await expect(main.locator(`a[href="${source.url}"]`)).toBeVisible();
-                expect(source.description.toLowerCase()).toContain(source.producer.name.toLowerCase());
+                // The credit the open licence asks for: producer, data, date, licence. And no approval by the ministry.
+                expect(source).toMatchObject({ license: LICENCE, dateModified: '2023-10-30' });
+                const credit = main.locator('.about-text', { has: page.locator(`a[href="${source.license}"]`) });
+                for (const text of [source.producer.name, source.name, 'Licence Ouverte v2.0', locale === 'fr' ? '30 octobre 2023' : '30 October 2023',
+                    locale === 'fr' ? "le ministère ne l'a ni validé ni approuvé" : 'the ministry has neither reviewed nor endorsed it']) {
+                    await expect(credit).toContainText(text, { ignoreCase: true });
+                }
+                await expect(credit.locator(`a[href="${source.url}"]`)).toHaveText(new RegExp(source.name));
+                expect(data.license, 'the licence is that of the data, not of the site').toBeUndefined();
             }
         }
         expect(refused).toEqual([]);
@@ -810,6 +819,12 @@ test.describe('the database described', () => {
         await expect(page.locator('.schema-columns-list')).toContainText('est_total');
         await page.getByRole('button', { name: 'Vue détaillée' }).click();
         await expect(page.locator('.schema-index-grid')).toContainText('idx_stat_salaire');
+        // The year is the one of the diploma: the graduates are surveyed 18 and 30 months later.
+        for (const [locale, text] of [['fr', 'Année du diplôme'], ['en', 'Graduation year']]) {
+            await open(page, `${locale}/schema/`);
+            await page.getByRole('button', { name: /^enquete/ }).press('Enter');
+            await expect(page.locator('.schema-columns-list')).toContainText(text);
+        }
     });
 
     test('the 2021-2022 project is not the 2026 application', async ({ page }) => {

@@ -22,7 +22,8 @@ SITUATIONS = ("18 mois après le diplôme", "30 mois après le diplôme")
 SITUATION_PAR_DEFAUT = SITUATIONS[1]
 SOURCE = ("Ministère chargé de l'enseignement supérieur, MESR-SIES, enquête nationale d'insertion professionnelle "
           "des diplômés de Master, "
-          "https://data.enseignementsup-recherche.gouv.fr/explore/dataset/fr-esr-insertion_professionnelle-master/")
+          "https://data.enseignementsup-recherche.gouv.fr/explore/dataset/fr-esr-insertion_professionnelle-master/, "
+          "mise à jour du 30 octobre 2023, Licence Ouverte v2.0 (Etalab)")
 
 # Indicators compared between universities, then the others the evolution accepts.
 COMPARES = ("taux_insertion", "salaire_net_median", "emplois_cadre", "emplois_stables",

@@ -33,7 +33,7 @@
 
 ## Why ProDataViz?
 
-Most SQL courses use made-up data. **ProDataViz** uses the graduate employment survey of the French ministry of higher education, published on [data.gouv.fr](https://data.gouv.fr): 19,603 records, that is 19,242 rows by university, discipline and survey, and 361 national rows.
+Most SQL courses use made-up data. **ProDataViz** uses the graduate employment survey of the French ministry of higher education, published on [the ministry's open data portal](https://data.enseignementsup-recherche.gouv.fr/explore/dataset/fr-esr-insertion_professionnelle-master/): 19,603 records, that is 19,242 rows by university, discipline and survey, and 361 national rows.
 
 <table>
 <tr>
@@ -264,7 +264,9 @@ Contributions are welcome! Here's how:
 
 ## 📄 License
 
-This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.
+The code is licensed under the MIT License — see the [LICENSE](LICENSE) file. The data in `data/` is not under the MIT License: it comes from the French Ministry of Higher Education and Research, under the French [Licence Ouverte v2.0 (Etalab)](https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf) open licence. The JSON file used by the site was last updated on 30 October 2023. The CSV file, kept for the 2021-2022 project, is an older version.
+
+This project is independent: the ministry has neither reviewed nor endorsed it.
 
 ---
 
@@ -276,7 +278,7 @@ This project is licensed under the MIT License — see the [LICENSE](LICENSE) fi
 ---
 
 <p align="center">
-  <strong>Data source:</strong> <a href="https://data.gouv.fr">data.gouv.fr</a> — French government open data portal
+  <strong>Data:</strong> French Ministry of Higher Education and Research, <a href="https://data.enseignementsup-recherche.gouv.fr/explore/dataset/fr-esr-insertion_professionnelle-master/">“Insertion professionnelle des diplômés de Master en universités et établissements assimilés”</a>, updated 30 October 2023, <a href="https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf">Licence Ouverte v2.0 (Etalab)</a>
 </p>
 
 <p align="center">

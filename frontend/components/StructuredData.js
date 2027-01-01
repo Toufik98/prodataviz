@@ -1,5 +1,5 @@
 import { getTranslations } from 'next-intl/server';
-import { address, preview, SOURCE } from '@/lib/site.mjs';
+import { address, LICENCE, preview, SOURCE, UPDATED } from '@/lib/site.mjs';
 
 /** What the site is, who made it and where its data comes from, in the words of the About page. */
 export default async function StructuredData({ locale }) {
@@ -26,6 +26,8 @@ export default async function StructuredData({ locale }) {
             name: t('dataset'),
             description: about('desc_source'),
             url: SOURCE,
+            license: LICENCE,
+            dateModified: UPDATED,
             producer: { '@type': 'Organization', name: t('producer') },
         }],
     };

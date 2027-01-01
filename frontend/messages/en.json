@@ -225,7 +225,8 @@
     "desc_project": "ProDataViz lets you explore the salaries and employment of French master's graduates, 2010 to 2020, then query the same data in SQL: 10 lessons and 20 challenges.",
     "tech_stack": "Tech Stack",
     "card_source": "Data Source",
-    "desc_source": "The data comes from the graduate employment survey of the French ministry of higher education, published on data.gouv.fr. National averages are kept in a table of their own.",
+    "desc_source": "The data comes from the ministry's graduate employment survey. The national values published by the ministry are kept in a table of their own. Simple means are calculated by this site. Regional unemployment and salaries come from INSEE, the French statistics office, according to the ministry's page.",
+    "source_credit": "Data: French Ministry of Higher Education and Research, <dataset>“Insertion professionnelle des diplômés de Master en universités et établissements assimilés”</dataset> (employment of master's graduates), 2010 to 2020 graduates, updated 30 October 2023, under the French <licence>Licence Ouverte v2.0 (Etalab)</licence> open licence. This site is independent: the ministry has neither reviewed nor endorsed it.",
     "kpi_period": "Period",
     "kpi_records": "Rows in the file",
     "kpi_universities": "Universities",
@@ -306,7 +307,7 @@
   },
   "Share": {
     "preview_alt": "Median net salary in computer science, 30 months after graduation, 2010 to 2020: the published national value and the simple mean of universities.",
-    "dataset": "Employment survey of master's graduates",
-    "producer": "French ministry of higher education"
+    "dataset": "Insertion professionnelle des diplômés de Master en universités et établissements assimilés",
+    "producer": "French Ministry of Higher Education and Research"
   }
 }

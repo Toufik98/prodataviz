@@ -4,7 +4,7 @@ import { useTranslations } from 'next-intl';
 import { Info, BarChart3, BookOpen, Wrench, Zap, Palette, Database, FolderOpen, Users } from 'lucide-react';
 import { LoadError, Loading } from '@/components/Status';
 import { API_BASE } from '@/lib/api';
-import { SOURCE } from '@/lib/site.mjs';
+import { LICENCE, SOURCE } from '@/lib/site.mjs';
 import { YEARS } from '@/lib/survey.mjs';
 import { useApi } from '@/lib/useApi';
 import { useFormats } from '@/lib/useFormats';
@@ -71,7 +71,11 @@ export default function APropos() {
 
                 <div className="card">
                     <h2 className="about-title"><FolderOpen size={24} aria-hidden="true" /> {t('card_source')}</h2>
-                    <p className="about-text">{t('desc_source')} <a href={SOURCE}>data.enseignementsup-recherche.gouv.fr</a></p>
+                    <p className="about-text">{t('desc_source')}</p>
+                    <p className="about-text">{t.rich('source_credit', {
+                        dataset: text => <a href={SOURCE}>{text}</a>,
+                        licence: text => <a href={LICENCE}>{text}</a>,
+                    })}</p>
                     <Volumes />
                 </div>
             </div>

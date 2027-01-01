@@ -225,7 +225,8 @@
     "desc_project": "ProDataViz permet d'explorer les salaires et l'emploi des diplômés de master en France, de 2010 à 2020, puis d'interroger les mêmes données en SQL : 10 leçons et 20 défis.",
     "tech_stack": "Outils techniques",
     "card_source": "Source des données",
-    "desc_source": "Les données viennent de l'enquête d'insertion professionnelle du ministère de l'Enseignement supérieur, publiée sur data.gouv.fr. Les moyennes nationales sont gardées dans une table à part.",
+    "desc_source": "Les données viennent de l'enquête d'insertion professionnelle du ministère. Les valeurs nationales publiées par le ministère sont gardées dans une table à part. Les moyennes simples sont calculées par ce site. Le chômage et les salaires régionaux viennent de l'INSEE, selon la fiche du ministère.",
+    "source_credit": "Données : ministère de l'Enseignement supérieur et de la Recherche, <dataset>« Insertion professionnelle des diplômés de Master en universités et établissements assimilés »</dataset>, diplômés de 2010 à 2020, mise à jour du 30 octobre 2023, sous <licence>Licence Ouverte v2.0 (Etalab)</licence>. Ce site est indépendant : le ministère ne l'a ni validé ni approuvé.",
     "kpi_period": "Période",
     "kpi_records": "Lignes du fichier",
     "kpi_universities": "Universités",
@@ -306,7 +307,7 @@
   },
   "Share": {
     "preview_alt": "Salaire net médian en informatique, 30 mois après le diplôme, de 2010 à 2020 : la valeur nationale publiée et la moyenne simple des universités.",
-    "dataset": "Enquête d'insertion professionnelle des diplômés de master",
-    "producer": "Ministère de l'Enseignement supérieur"
+    "dataset": "Insertion professionnelle des diplômés de Master en universités et établissements assimilés",
+    "producer": "Ministère de l'Enseignement supérieur et de la Recherche"
   }
 }
