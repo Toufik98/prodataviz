@@ -42,6 +42,6 @@ export async function apiFetch(path, { signal, headers, ...options } = {}) {
     }
 }
 
-export async function apiPost(path, body) {
-    return apiFetch(path, { method: 'POST', body: JSON.stringify(body) });
+export async function apiPost(path, body, signal) {
+    return apiFetch(path, { method: 'POST', body: JSON.stringify(body), signal });
 }

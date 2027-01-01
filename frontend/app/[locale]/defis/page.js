@@ -158,19 +158,20 @@ function Challenge({ detail, locale, onSolved }) {
     const [error, setError] = useState(null);
     const [showHints, setShowHints] = useState(0);
 
-    const [loading, submit] = useRuns(async (query) => {
+    const [loading, submit, cancel] = useRuns(async (query, signal) => {
         setError(null);
         setResult(null);
         try {
-            const res = await apiPost(`/api/sql/challenges/${detail.id}/submit?lang=${locale}`, { sql: query });
+            const res = await apiPost(`/api/sql/challenges/${detail.id}/submit?lang=${locale}`, { sql: query }, signal);
             setResult(res);
             if (res.correct) onSolved(res.user_score);
         } catch (e) {
-            setError(errorText(e));
+            if (!signal.aborted) setError(errorText(e));
         }
     });
 
     const reset = () => {
+        cancel();
         draft.reset();
         setResult(null);
         setError(null);

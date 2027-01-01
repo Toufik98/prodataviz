@@ -37,23 +37,24 @@ LIMIT 10;`;
     const [expandedTables, setExpandedTables] = useState({});
     const [activeTab, setActiveTab] = useState('results');
 
-    const [loading, executeQuery] = useRuns(async (query) => {
+    const [loading, executeQuery, cancel] = useRuns(async (query, signal) => {
         setError(null);
         setResult(null);
         setExplain(null);
         try {
             // One after the other: the API runs few queries at once, all visitors included.
-            const res = await apiPost(`/api/sql/execute?lang=${locale}`, { sql: query });
-            const exp = await apiPost(`/api/sql/explain?lang=${locale}`, { sql: query });
+            const res = await apiPost(`/api/sql/execute?lang=${locale}`, { sql: query }, signal);
+            const exp = await apiPost(`/api/sql/explain?lang=${locale}`, { sql: query }, signal);
             setResult(res);
             setExplain(exp);
             setActiveTab('results');
         } catch (e) {
-            setError(errorText(e));
+            if (!signal.aborted) setError(errorText(e));
         }
     });
 
     const reset = () => {
+        cancel();
         draft.reset();
         setError(null);
         setResult(null);

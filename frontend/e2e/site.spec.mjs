@@ -832,6 +832,33 @@ test.describe('from one answer to the next', () => {
         });
     }
 
+    for (const [path, sql, shown, button, name] of [
+        ['defis/?defi=1', 'SELECT id, nom FROM academie ORDER BY nom', 'Résultat CORRECT', 'Vérification...', 'Soumettre'],
+        ['sql-lab/', 'SELECT 42 AS premier', 'premier', 'Exécution...', 'Exécuter'],
+        ['apprendre-sql/', 'SELECT code, nom FROM domaine', 'Votre requête retourne les bons résultats.', 'Vérification...', 'Vérifier ma réponse'],
+    ]) {
+        test(`starting again forgets the query being run, and the one behind it, on ${path} @phone`, async ({ page }) => {
+            await open(page, `fr/${path}`);
+            const free = await hold(page);
+            await answer(page, sql);
+            await expect(page.getByRole('button', { name: button })).toBeVisible();
+            await answer(page, `${sql} -- encore`);
+            const sent = [];
+            page.on('request', r => { if (r.method() === 'POST') sent.push(r.url()); });
+            await page.getByRole('button', { name: 'Réinitialiser' }).click();
+            await expect(page.getByRole('button', { name, exact: true })).toHaveAttribute('aria-disabled', 'false');
+            free();
+            await page.waitForTimeout(1500);
+            const result = page.locator('main').getByText(shown, { exact: shown === 'premier' });
+            await expect(result).toHaveCount(0);
+            await expect(page.locator('main').getByRole('alert')).toHaveCount(0);
+            expect(sent).toEqual([]);
+            // The next one runs as usual.
+            await answer(page, sql);
+            await expect(result.first()).toBeVisible();
+        });
+    }
+
     for (const [path, name, sql, said] of [
         ['defis/?defi=1', 'Soumettre', 'SELECT id, nom FROM academie ORDER BY nom', /^Bonne réponse\. Votre score : \d+ sur 100\.$/],
         ['apprendre-sql/', 'Vérifier ma réponse', 'SELECT code, nom FROM domaine', /Votre requête retourne les bons résultats/],

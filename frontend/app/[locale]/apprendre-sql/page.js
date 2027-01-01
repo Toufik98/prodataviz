@@ -358,25 +358,26 @@ function Practice({ lesson, lang, onSolved, onNext }) {
     const [showHint, setShowHint] = useState(false);
     const [showSolution, setShowSolution] = useState(false);
 
-    const [loading, run] = useRuns(async (query) => {
+    const [loading, run, cancel] = useRuns(async (query, signal) => {
         setError(null);
         setResult(null);
         setCorrect(null);
         try {
             // One after the other: the API runs few queries at once, all visitors included.
-            const answer = await apiPost(`/api/sql/execute?lang=${lang}`, { sql: query });
-            const allowed = await apiPost(`/api/sql/execute?lang=${lang}`, { sql: solution.replace(/ LIMIT \d+;$/, ';') });
+            const answer = await apiPost(`/api/sql/execute?lang=${lang}`, { sql: query }, signal);
+            const allowed = await apiPost(`/api/sql/execute?lang=${lang}`, { sql: solution.replace(/ LIMIT \d+;$/, ';') }, signal);
             const reason = checkAnswer(answer, allowed, { limit, sortedBy });
             setResult(answer);
             setWhy(reason);
             setCorrect(reason === null);
             if (reason === null) onSolved();
         } catch (e) {
-            setError(errorText(e));
+            if (!signal.aborted) setError(errorText(e));
         }
     });
 
     const reset = () => {
+        cancel();
         draft.reset();
         setResult(null);
         setError(null);
