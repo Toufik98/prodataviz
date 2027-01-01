@@ -1414,6 +1414,7 @@ a:hover {
 .schema-card:hover { transform: none; }
 
 .about-title { font-size: 1.2rem; font-weight: 800; margin-bottom: 16px; color: var(--accent-light); display: flex; align-items: center; gap: 8px; }
+.site-author { margin-top: 48px; color: var(--text-secondary); font-size: 0.9rem; }
 .about-text { color: var(--text-secondary); line-height: 1.8; font-size: 0.95rem; overflow-wrap: anywhere; }
 .about-box { margin-top: 24px; padding: 20px; background: rgba(0,0,0,0.2); border-radius: var(--radius-md); border: 1px solid var(--glass-border); }
 .about-box h3 { font-size: 0.95rem; margin-bottom: 12px; color: var(--text-secondary); display: flex; align-items: center; gap: 8px; }

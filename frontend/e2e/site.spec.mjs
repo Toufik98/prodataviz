@@ -37,6 +37,74 @@ test.describe('links', () => {
         });
     }
 
+    test('every page in the sitemap is complete for search engines and shared links', async ({ page, request, baseURL }) => {
+        test.slow();
+        const SITE = 'https://tferhat.com', here = url => url.replace(SITE, baseURL);
+        const plan = await request.get(`${BASE}/sitemap.xml`);
+        expect(plan.status()).toBe(200);
+        expect(plan.headers()['content-type']).toMatch(/xml/);
+        const entries = await page.evaluate(xml => [...new DOMParser().parseFromString(xml, 'application/xml').querySelectorAll('url')].map(u => ({
+            url: u.querySelector('loc').textContent,
+            languages: Object.fromEntries([...u.getElementsByTagName('xhtml:link')].map(l => [l.getAttribute('hreflang'), l.getAttribute('href')])),
+        })), await plan.text());
+        // The pages of the site, in both languages, and nothing else.
+        expect(entries.map(e => e.url).sort()).toEqual(['fr', 'en'].flatMap(l => PAGES.map(p => `${SITE}${BASE}/${l}/${p}`)).sort());
+
+        const refused = [];
+        page.on('console', m => { if (/content security policy|refused/i.test(m.text())) refused.push(m.text()); });
+        const content = selector => page.locator(selector).getAttribute('content');
+        for (const { url, languages } of entries) {
+            // Without a redirection: the address given is the one that answers.
+            const answer = await request.get(here(url), { maxRedirects: 0 });
+            expect(answer.status(), url).toBe(200);
+            // The links of the page are the only ones: no second list in the headers.
+            expect(answer.headers().link ?? '').not.toContain('hreflang');
+            await page.goto(here(url));
+            const locale = await page.locator('html').getAttribute('lang');
+            await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', url);
+            expect(await page.locator('link[rel=alternate][hreflang]').evaluateAll(links => Object.fromEntries(links.map(l => [l.hreflang, l.getAttribute('href')])))).toEqual(languages);
+            expect(languages[locale]).toBe(url);
+            expect(entries.find(e => e.url === languages[locale === 'fr' ? 'en' : 'fr']).languages).toEqual(languages);
+
+            expect(await content('meta[property="og:title"]')).toBe(await page.title());
+            expect(await content('meta[property="og:description"]')).toBe(await content('meta[name=description]'));
+            expect(await content('meta[property="og:url"]')).toBe(url);
+            expect(await content('meta[property="og:type"]')).toBe('website');
+            expect(await content('meta[property="og:locale"]')).toBe({ fr: 'fr_FR', en: 'en_GB' }[locale]);
+            expect(await content('meta[name="twitter:card"]')).toBe('summary_large_image');
+            expect((await content('meta[property="og:image:alt"]')).length).toBeGreaterThan(20);
+            const image = await content('meta[property="og:image"]');
+            const picture = await request.get(here(image)), bytes = await picture.body();
+            expect(picture.headers()['content-type']).toBe('image/png');
+            expect(bytes.length).toBeLessThan(200_000);
+            // Width and height, as written in the PNG file.
+            expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([1200, 630]);
+            expect([await content('meta[property="og:image:width"]'), await content('meta[property="og:image:height"]')]).toEqual(['1200', '630']);
+
+            const data = JSON.parse(await page.locator('script[type="application/ld+json"]').textContent());
+            expect(data).toMatchObject({ '@type': 'WebApplication', inLanguage: locale, url: `${SITE}${BASE}/${locale}/`, image, author: { name: 'Toufik Ferhat' } });
+            await expect(page.locator('.site-author a')).toHaveAttribute('href', data.author.url);
+            // The About page says the same of the project and of its source.
+            if (url.endsWith('/a-propos/')) {
+                const [source] = data.isBasedOn, main = page.locator('main');
+                await expect(main).toContainText(data.description);
+                await expect(main).toContainText(source.description);
+                await expect(main.locator(`a[href="${source.url}"]`)).toBeVisible();
+                expect(source.description.toLowerCase()).toContain(source.producer.name.toLowerCase());
+            }
+        }
+        expect(refused).toEqual([]);
+    });
+
+    test('filters keep the address of their page, and a missing page has none', async ({ page }) => {
+        await open(page, 'fr/explorer/?fragiles=1');
+        await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', `https://tferhat.com${BASE}/fr/explorer/`);
+        const answer = await open(page, 'fr/absente/');
+        expect(answer.status()).toBe(404);
+        await expect(page.locator('link[rel=canonical], meta[property^="og:"]')).toHaveCount(0);
+        await expect(page.locator('meta[name=robots]').first()).toHaveAttribute('content', /noindex/);
+    });
+
     for (const locale of ['fr', 'en']) {
         test(`nothing is wider than the screen in ${locale}, from 360 to 1440 px`, async ({ page }) => {
             test.slow();

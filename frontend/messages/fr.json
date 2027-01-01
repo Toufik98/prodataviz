@@ -1,5 +1,6 @@
 {
   "Nav": {
+    "author": "Un projet de",
     "visualisation": "Visualisation",
     "dashboard": "Tableau de bord",
     "explorer": "Explorer",
@@ -292,5 +293,10 @@
     "excluded": "{count, plural, =0 {Aucune ligne fragile écartée.} one {# ligne fragile écartée.} other {# lignes fragiles écartées.}}",
     "out_of": "{shown} premières valeurs sur {total}.",
     "empty": "Aucune valeur à classer pour ce choix."
+  },
+  "Share": {
+    "preview_alt": "Salaire net médian en informatique, 30 mois après le diplôme, de 2010 à 2020 : la valeur nationale publiée et la moyenne simple des universités.",
+    "dataset": "Enquête d'insertion professionnelle des diplômés de master",
+    "producer": "Ministère de l'Enseignement supérieur"
   }
 }

@@ -4,11 +4,10 @@ import { useTranslations } from 'next-intl';
 import { Info, BarChart3, BookOpen, Wrench, Zap, Palette, Database, FolderOpen, Users } from 'lucide-react';
 import { LoadError, Loading } from '@/components/Status';
 import { API_BASE } from '@/lib/api';
+import { SOURCE } from '@/lib/site.mjs';
 import { YEARS } from '@/lib/survey.mjs';
 import { useApi } from '@/lib/useApi';
 import { useFormats } from '@/lib/useFormats';
-
-const SOURCE = 'https://data.enseignementsup-recherche.gouv.fr/explore/dataset/fr-esr-insertion_professionnelle-master/';
 
 function Volumes() {
     const t = useTranslations('About');
