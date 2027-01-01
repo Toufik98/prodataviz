@@ -2,6 +2,7 @@ import { NextIntlClientProvider } from 'next-intl';
 import { getMessages, getTranslations } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 import Image from 'next/image';
+import Link from 'next/link';
 import logo from '@/public/logo.png';
 import '../globals.css';
 import Sidebar from '@/components/Sidebar';
@@ -74,7 +75,12 @@ export default async function LocaleLayout({ children, params }) {
                         </Sidebar>
                         <main className="main-content">
                             {children}
-                            <p className="site-author">{t('author')} <a href="https://tferhat.com/me/">Toufik Ferhat</a>.</p>
+                            <p className="site-author">
+                                {t.rich('author', {
+                                    me: name => <a href="https://tferhat.com/me/">{name}</a>,
+                                    about: text => <Link href={`/${locale}/a-propos/`}>{text}</Link>,
+                                })}
+                            </p>
                         </main>
                     </div>
                 </NextIntlClientProvider>

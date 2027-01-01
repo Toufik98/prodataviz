@@ -39,6 +39,7 @@ LIMIT 10;`;
 
     const [loading, executeQuery] = useRuns(async (query) => {
         setError(null);
+        setResult(null);
         setExplain(null);
         try {
             // One after the other: the API runs few queries at once, all visitors included.
@@ -49,8 +50,6 @@ LIMIT 10;`;
             setActiveTab('results');
         } catch (e) {
             setError(errorText(e));
-            setResult(null);
-            setExplain(null);
         }
     });
 
@@ -115,7 +114,7 @@ LIMIT 10;`;
                 {/* Editor + Results */}
                 <div className="editor-area">
                     <div className="editor-toolbar">
-                        <button className="btn btn-primary btn-sm" style={{ display: 'flex', alignItems: 'center', gap: '6px' }} onClick={() => executeQuery(draft.text.current)} disabled={loading}>
+                        <button className="btn btn-primary btn-sm" style={{ display: 'flex', alignItems: 'center', gap: '6px' }} onClick={() => executeQuery(draft.text.current)} aria-disabled={loading}>
                             {loading ? <Loader2 size={16} className="animate-spin" /> : <Play size={16} />} {loading ? t('btn_executing') : t('btn_execute')}
                         </button>
                         <button className="btn btn-secondary btn-sm" style={{ display: 'flex', alignItems: 'center', gap: '6px' }} onClick={() => setActiveTab('explain')}>
@@ -231,7 +230,9 @@ LIMIT 10;`;
                             </>
                         )}
 
-                        {!result && !error && (
+                        {loading && !result && <Loading label={t('btn_executing')} />}
+
+                        {!result && !error && !loading && (
                             <div className="empty-state" style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
                                 <div className="icon"><Database size={48} /></div>
                                 <p>{t('empty_state')}</p>

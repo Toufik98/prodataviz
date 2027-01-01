@@ -84,7 +84,12 @@ test.describe('links', () => {
 
             const data = JSON.parse(await page.locator('script[type="application/ld+json"]').textContent());
             expect(data).toMatchObject({ '@type': 'WebApplication', inLanguage: locale, url: `${SITE}${BASE}/${locale}/`, image, author: { name: 'Toufik Ferhat' } });
-            await expect(page.locator('.site-author a')).toHaveAttribute('href', data.author.url);
+            await expect(page.locator('.site-author a').first()).toHaveAttribute('href', data.author.url);
+            // The project of 2021-2022 was made by two people: the line says it, and leads to the page that names them.
+            await expect(page.locator('.site-author')).toHaveText(locale === 'fr'
+                ? "Version 2026 par Toufik Ferhat, d'après un projet à deux de 2021-2022."
+                : '2026 version by Toufik Ferhat, based on a two-person project from 2021–2022.');
+            await expect(page.locator('.site-author a').last()).toHaveAttribute('href', `${BASE}/${locale}/a-propos/`);
             // The About page says the same of the project and of its source.
             if (url.endsWith('/a-propos/')) {
                 const [source] = data.isBasedOn, main = page.locator('main');
@@ -642,6 +647,22 @@ test.describe('lessons', () => {
         });
     }
 
+    test('the result of an example stays with its lesson', async ({ page }) => {
+        let free;
+        const held = new Promise(resolve => { free = resolve; });
+        await page.route('**/api/sql/execute**', async route => { await held; await route.continue(); });
+        await open(page, 'fr/apprendre-sql/');
+        await page.getByRole('button', { name: 'Exécuter' }).click();
+        await page.locator('.learn-lesson-btn').nth(4).click();
+        const arrived = page.waitForResponse('**/api/sql/execute**');
+        free();
+        await arrived;
+        await page.waitForTimeout(500);
+        await expect(page.locator('.learn-result-table')).toHaveCount(0);
+        await page.getByRole('button', { name: 'Exécuter' }).click();
+        await expect(page.locator('.learn-result-table')).toContainText('salaire_moyen');
+    });
+
     test('an answer is compared with every row the exercise allows', () => {
         const table = (columns, ...rows) => ({ columns, rows: rows.map(row => Object.fromEntries(columns.map((name, i) => [name, row[i]]))) });
         const allowed = table(['an', 'nb'], [2020, 3], [2020, 2], [2019, 3], [2018, 1]);
@@ -655,6 +676,69 @@ test.describe('lessons', () => {
         expect(checkAnswer(table(['NB', 'an'], [3, 2020]), allowed)[0]).toBe('why_column_order');
         // Columns named like numbers keep their place, and the last digits of an average do not count.
         expect(checkAnswer(table(['2', '1'], ['a', 0.1 + 0.2]), table(['x', 'y'], ['a', 0.3]))).toBe(null);
+    });
+});
+
+test.describe('from one answer to the next', () => {
+    /** Keeps the answers of the API back, until the function returned is called. */
+    async function hold(page) {
+        let free;
+        const held = new Promise(resolve => { free = resolve; });
+        await page.route(/\/api\/sql\/(execute|challenges\/\d+\/submit)/, async route => { await held; await route.continue(); });
+        return free;
+    }
+
+    for (const [path, sql, shown, button] of [
+        ['defis/?defi=1', 'SELECT id, nom FROM academie ORDER BY nom', 'Résultat CORRECT', 'Vérification...'],
+        ['sql-lab/', 'SELECT 42 AS premier', 'premier', 'Exécution...'],
+        ['apprendre-sql/', 'SELECT code, nom FROM domaine', 'Votre requête retourne les bons résultats.', 'Vérification...'],
+    ]) {
+        test(`the former result is gone while the next one is awaited, on ${path}`, async ({ page }) => {
+            await open(page, `fr/${path}`);
+            await answer(page, sql);
+            const former = page.locator('main').getByText(shown, { exact: shown === 'premier' }).last();
+            await expect(former).toBeVisible();
+            const free = await hold(page);
+            await answer(page, 'SELECT 1 AS suivant');
+            await expect(page.getByRole('button', { name: button })).toBeVisible();
+            await expect(page.locator('main').getByText(shown, { exact: shown === 'premier' }).filter({ visible: true })).toHaveCount(0);
+            free();
+            await expect(page.getByRole('button', { name: button })).toHaveCount(0);
+        });
+    }
+
+    for (const [path, name, sql, said] of [
+        ['defis/?defi=1', 'Soumettre', 'SELECT id, nom FROM academie ORDER BY nom', /^Bonne réponse\. Votre score : \d+ sur 100\.$/],
+        ['apprendre-sql/', 'Vérifier ma réponse', 'SELECT code, nom FROM domaine', /Votre requête retourne les bons résultats/],
+    ]) {
+        test(`a success is announced and the button keeps the focus, on ${path}`, async ({ page }) => {
+            await open(page, `fr/${path}`);
+            await answer(page, 'SELECT 1');
+            const button = page.getByRole('button', { name, exact: true });
+            await expect(page.getByRole('alert').filter({ hasText: 'Votre résultat a 1 colonne' }).or(page.getByRole('alert').filter({ hasText: 'en a 1' }))).toBeVisible();
+            const region = page.locator('main [role=status][data-verdict]');
+            await expect(region).toBeAttached(); // there before its text, or nothing is read
+            await expect(region).toHaveText('');
+            await page.evaluate(text => window.monaco.editor.getEditors()[0].setValue(text), sql);
+            const free = await hold(page);
+            await button.focus();
+            await page.keyboard.press('Enter');
+            await expect(page.getByRole('button', { name: 'Vérification...' })).toBeFocused();
+            free();
+            await expect(region).toHaveText(said);
+            await expect(button).toBeFocused();
+        });
+    }
+
+    test('a very long word in a refusal does not widen the page', async ({ page }) => {
+        await page.setViewportSize({ width: 360, height: 740 });
+        const word = 'W'.repeat(200);
+        for (const [path, sql] of [['defis/?defi=1', `SELECT id, '${word}' FROM academie`], ['sql-lab/', `SELECT ${word}`], ['apprendre-sql/', `SELECT code, '${word}' FROM domaine`]]) {
+            await open(page, `fr/${path}`);
+            await answer(page, sql);
+            await expect(page.getByRole('alert').filter({ hasText: /W{30}/ })).toBeVisible();
+            expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), path).toBeLessThanOrEqual(0);
+        }
     });
 });
 

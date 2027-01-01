@@ -1,6 +1,6 @@
 {
   "Nav": {
-    "author": "Un projet de",
+    "author": "Version 2026 par <me>Toufik Ferhat</me>, d'après <about>un projet à deux de 2021-2022</about>.",
     "visualisation": "Visualisation",
     "dashboard": "Tableau de bord",
     "explorer": "Explorer",
@@ -147,6 +147,7 @@
     "btn_submit": "Soumettre",
     "btn_submitting": "Vérification...",
     "result_correct": "Résultat CORRECT !",
+    "announce_correct": "Bonne réponse. Votre score : {score} sur 100.",
     "result_incorrect": "Résultat incorrect",
     "result_rows_matched": "({user}/{expected} lignes)",
     "score_yours": "Votre score",

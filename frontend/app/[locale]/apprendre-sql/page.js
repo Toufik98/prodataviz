@@ -64,7 +64,7 @@ const LESSONS = [
             query: "SELECT id, nom\nFROM academie\nWHERE nom LIKE 'P%';",
         },
         practice: {
-            prompt: { fr: 'Trouvez toutes les disciplines du domaine "STS" (Sciences, Technologies, Santé)', en: 'Find all disciplines in the "STS" domain (Science, Technology, Health)' },
+            prompt: { fr: 'Trouvez toutes les disciplines du domaine "STS" (Sciences, Technologies, Santé). Affichez leur code et leur nom', en: 'Find all disciplines in the "STS" domain (Science, Technology, Health). Display their code and nom' },
             hint: { fr: 'Filtrez la table "discipline" avec WHERE code_domaine = \'STS\'', en: 'Filter the "discipline" table with WHERE code_domaine = \'STS\'' },
             solution: "SELECT code, nom FROM discipline WHERE code_domaine = 'STS';",
             startSql: "SELECT code, nom\nFROM discipline\nWHERE ",
@@ -270,6 +270,80 @@ const LESSONS = [
     },
 ];
 
+/** The example of a lesson. Its key is the lesson: a late answer never lands under another one. */
+function Example({ lesson, lang }) {
+    const t = useTranslations('SqlLearn');
+    const errorText = useErrorText();
+    const [result, setResult] = useState(null);
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState(null);
+
+    const runExample = async () => {
+        setLoading(true);
+        setError(null);
+        try {
+            const res = await apiPost(`/api/sql/execute?lang=${lang}`, { sql: lesson.example.query });
+            setResult(res);
+        } catch (e) {
+            setError(errorText(e));
+        }
+        setLoading(false);
+    };
+
+    return (
+        <div className="learn-section">
+            <div className="learn-section-header">
+                <Play size={18} />
+                <h2>{t('section_example')}</h2>
+            </div>
+            <p style={{ marginBottom: 16, color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
+                {lesson.example.description[lang]}
+            </p>
+            <div className="learn-editor-block">
+                <pre className="learn-example-sql">{lesson.example.query}</pre>
+                <button className="btn btn-primary btn-sm" onClick={runExample} disabled={loading} style={{ marginTop: 12 }}>
+                    {loading
+                        ? <><Loader2 size={14} className="animate-spin" /> {t('running')}</>
+                        : <><Play size={14} /> {t('run_example')}</>}
+                </button>
+            </div>
+            {error && (
+                <div className="learn-error" role="alert">
+                    <AlertCircle size={16} /> {error}
+                </div>
+            )}
+            {result && (
+                <div className="learn-result-table">
+                    <div className="learn-result-meta">
+                        <span>{t('rows', { count: result.row_count })}</span>
+                        <span>{result.execution_time_ms} ms</span>
+                    </div>
+                    <div style={{ overflowX: 'auto' }}>
+                        <table className="data-table" style={{ fontSize: '0.85rem' }}>
+                            <thead>
+                                <tr>
+                                    {result.columns.map(c => <th key={c}>{c}</th>)}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {result.rows.slice(0, 20).map((row, i) => (
+                                    <tr key={i}>
+                                        {result.columns.map(c => (
+                                            <td key={c} className={typeof row[c] === 'number' ? 'num' : ''}>
+                                                {row[c] != null ? String(row[c]) : <span style={{ color: 'var(--text-muted)' }}>NULL</span>}
+                                            </td>
+                                        ))}
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
+
 /** The exercise of a lesson. Its key is the lesson: another one starts afresh. */
 function Practice({ lesson, lang, onSolved, onNext }) {
     const t = useTranslations('SqlLearn');
@@ -287,6 +361,7 @@ function Practice({ lesson, lang, onSolved, onNext }) {
 
     const [loading, run] = useRuns(async (query) => {
         setError(null);
+        setResult(null);
         setCorrect(null);
         try {
             // One after the other: the API runs few queries at once, all visitors included.
@@ -338,7 +413,7 @@ function Practice({ lesson, lang, onSolved, onNext }) {
             </div>
 
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
-                <button className="btn btn-primary btn-sm" onClick={() => run(draft.text.current)} disabled={loading}>
+                <button className="btn btn-primary btn-sm" onClick={() => run(draft.text.current)} aria-disabled={loading}>
                     {loading
                         ? <><Loader2 size={14} className="animate-spin" /> {t('checking')}</>
                         : <><Play size={14} /> {t('submit_answer')}</>}
@@ -368,25 +443,28 @@ function Practice({ lesson, lang, onSolved, onNext }) {
             )}
 
             {error && (
-                <div className="learn-error">
+                <div className="learn-error" role="alert">
                     <AlertCircle size={16} /> {error}
                 </div>
             )}
 
-            {correct === true && (
-                <div className="learn-feedback learn-feedback-correct">
-                    <CheckCircle2 size={20} />
-                    <div>
-                        <strong>{t('correct')}</strong>
-                        <p>{t('correct_msg')}</p>
+            {/* Always there: a region that arrives with its text is not read. A refusal is an alert. */}
+            <div role="status" data-verdict>
+                {correct === true && (
+                    <div className="learn-feedback learn-feedback-correct">
+                        <CheckCircle2 size={20} />
+                        <div>
+                            <strong>{t('correct')}</strong>
+                            <p>{t('correct_msg')}</p>
+                        </div>
+                        {onNext && (
+                            <button className="btn btn-primary btn-sm" onClick={onNext} style={{ marginLeft: 'auto' }}>
+                                {t('next_lesson')} <ArrowRight size={14} />
+                            </button>
+                        )}
                     </div>
-                    {onNext && (
-                        <button className="btn btn-primary btn-sm" onClick={onNext} style={{ marginLeft: 'auto' }}>
-                            {t('next_lesson')} <ArrowRight size={14} />
-                        </button>
-                    )}
-                </div>
-            )}
+                )}
+            </div>
 
             {correct === false && (
                 <div className="learn-feedback learn-feedback-wrong" role="alert">
@@ -439,34 +517,10 @@ export default function ApprendreSql() {
 
     const [activeIdx, setActiveIdx] = useState(0);
     const { done: completed, save, erase } = useProgress('lecons');
-    const errorText = useErrorText();
-
-    // Example state
-    const [exampleResult, setExampleResult] = useState(null);
-    const [exampleLoading, setExampleLoading] = useState(false);
-    const [exampleError, setExampleError] = useState(null);
 
     const lesson = LESSONS[activeIdx];
     const lang = locale === 'en' ? 'en' : 'fr';
     const totalCompleted = LESSONS.filter(l => completed[l.id]).length;
-
-    const selectLesson = (idx) => {
-        setActiveIdx(idx);
-        setExampleResult(null);
-        setExampleError(null);
-    };
-
-    const runExample = async () => {
-        setExampleLoading(true);
-        setExampleError(null);
-        try {
-            const res = await apiPost(`/api/sql/execute?lang=${lang}`, { sql: lesson.example.query });
-            setExampleResult(res);
-        } catch (e) {
-            setExampleError(errorText(e));
-        }
-        setExampleLoading(false);
-    };
 
     return (
         <>
@@ -494,7 +548,7 @@ export default function ApprendreSql() {
                         <button
                             key={l.id}
                             className={`learn-lesson-btn ${idx === activeIdx ? 'active' : ''} ${completed[l.id] ? 'completed' : ''}`}
-                            onClick={() => selectLesson(idx)}
+                            onClick={() => setActiveIdx(idx)}
                         >
                             <span className="learn-lesson-num">
                                 {completed[l.id] ? <CheckCircle2 size={16} /> : l.icon}
@@ -533,59 +587,9 @@ export default function ApprendreSql() {
                         <pre className="learn-syntax">{lesson.syntax}</pre>
                     </div>
 
-                    {/* Interactive example */}
-                    <div className="learn-section">
-                        <div className="learn-section-header">
-                            <Play size={18} />
-                            <h2>{t('section_example')}</h2>
-                        </div>
-                        <p style={{ marginBottom: 16, color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
-                            {lesson.example.description[lang]}
-                        </p>
-                        <div className="learn-editor-block">
-                            <pre className="learn-example-sql">{lesson.example.query}</pre>
-                            <button className="btn btn-primary btn-sm" onClick={runExample} disabled={exampleLoading} style={{ marginTop: 12 }}>
-                                {exampleLoading
-                                    ? <><Loader2 size={14} className="animate-spin" /> {t('running')}</>
-                                    : <><Play size={14} /> {t('run_example')}</>}
-                            </button>
-                        </div>
-                        {exampleError && (
-                            <div className="learn-error">
-                                <AlertCircle size={16} /> {exampleError}
-                            </div>
-                        )}
-                        {exampleResult && (
-                            <div className="learn-result-table">
-                                <div className="learn-result-meta">
-                                    <span>{t('rows', { count: exampleResult.row_count })}</span>
-                                    <span>{exampleResult.execution_time_ms} ms</span>
-                                </div>
-                                <div style={{ overflowX: 'auto' }}>
-                                    <table className="data-table" style={{ fontSize: '0.85rem' }}>
-                                        <thead>
-                                            <tr>
-                                                {exampleResult.columns.map(c => <th key={c}>{c}</th>)}
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {exampleResult.rows.slice(0, 20).map((row, i) => (
-                                                <tr key={i}>
-                                                    {exampleResult.columns.map(c => (
-                                                        <td key={c} className={typeof row[c] === 'number' ? 'num' : ''}>
-                                                            {row[c] != null ? String(row[c]) : <span style={{ color: 'var(--text-muted)' }}>NULL</span>}
-                                                        </td>
-                                                    ))}
-                                                </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
-                                </div>
-                            </div>
-                        )}
-                    </div>
+                    <Example key={lesson.id} lesson={lesson} lang={lang} />
 
-                    <Practice key={lesson.id} lesson={lesson} lang={lang} onSolved={() => save(lesson.id, true)} onNext={activeIdx < LESSONS.length - 1 ? () => selectLesson(activeIdx + 1) : null} />
+                    <Practice key={lesson.id} lesson={lesson} lang={lang} onSolved={() => save(lesson.id, true)} onNext={activeIdx < LESSONS.length - 1 ? () => setActiveIdx(activeIdx + 1) : null} />
                 </div>
             </div>
         </>

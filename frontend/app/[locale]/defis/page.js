@@ -160,12 +160,12 @@ function Challenge({ detail, locale, onSolved }) {
 
     const [loading, submit] = useRuns(async (query) => {
         setError(null);
+        setResult(null);
         try {
             const res = await apiPost(`/api/sql/challenges/${detail.id}/submit?lang=${locale}`, { sql: query });
             setResult(res);
             if (res.correct) onSolved(res.user_score);
         } catch (e) {
-            setResult(null);
             setError(errorText(e));
         }
     });
@@ -212,7 +212,7 @@ function Challenge({ detail, locale, onSolved }) {
             {/* Editor */}
             <div className="editor-box">
                 <div className="editor-toolbar">
-                    <button type="button" className="btn btn-primary btn-sm" onClick={() => submit(draft.text.current)} disabled={loading}>
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => submit(draft.text.current)} aria-disabled={loading}>
                         {loading ? <Loader2 size={16} className="animate-spin" /> : <Play size={16} />}
                         {loading ? t('btn_submitting') : t('btn_submit')}
                     </button>
@@ -225,6 +225,9 @@ function Challenge({ detail, locale, onSolved }) {
                     <p style={{ color: 'var(--danger)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}><XCircle size={16} /> {error}</p>
                 </div>
             )}
+
+            {/* Always there: a region that arrives with its text is not read. A refusal is an alert. */}
+            <p className="sr-only" role="status" data-verdict>{result?.correct && t('announce_correct', { score: result.user_score })}</p>
 
             {/* Result */}
             {result && (
