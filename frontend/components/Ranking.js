@@ -22,6 +22,7 @@ export default function Ranking({ data, title }) {
                 {t('scope', { year: perimetre.annee, situation: situation(perimetre.situation), diploma: diploma(perimetre.diplome) })}
                 {' '}{t('excluded', { count: data.fragiles_exclues })}
                 {rows.length < data.total && <> {t('out_of', { shown: rows.length, total: data.total })}</>}
+                {data.ex_aequo_masques > 0 && <> {t('ties', { count: data.ex_aequo_masques })}</>}
             </p>
             {rows.length === 0 ? <p className="empty-note">{t('empty')}</p> : (
                 <>

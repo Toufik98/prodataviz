@@ -214,6 +214,8 @@ export default function Comparer() {
     const comparison = useApi(selected.length < 2 ? null : `/api/analytics/comparaison?${apiQuery({
         ids: selected, annee: year, situation: SITUATIONS[months], discipline, diplome: DIPLOMAS[chosenDiploma],
     })}`);
+    // The comparison names its universities too, even when the list is late or missing.
+    const nameOf = id => names[id] || comparison.data?.data.find(row => row.id === id)?.etablissement || (universities.loading ? '…' : id);
     const scope = comparison.data?.perimetre;
     const shownDiploma = chosenDiploma || (scope?.diplome === DIPLOMAS.ens ? 'ens' : 'lmd');
     const disciplineOptions = named(disciplines.data);
@@ -247,8 +249,8 @@ export default function Comparer() {
                 {selected.length > 0 && (
                     <div className="chips">
                         {selected.map(id => (
-                            <button key={id} type="button" className="chip" aria-label={t('remove', { name: names[id] || id })} onClick={() => select(selected.filter(x => x !== id))}>
-                                {names[id] || id} <X size={14} aria-hidden="true" />
+                            <button key={id} type="button" className="chip" aria-label={t('remove', { name: nameOf(id) })} onClick={() => select(selected.filter(x => x !== id))}>
+                                {nameOf(id)} <X size={14} aria-hidden="true" />
                             </button>
                         ))}
                     </div>

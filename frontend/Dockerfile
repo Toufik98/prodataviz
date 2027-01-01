@@ -33,6 +33,10 @@ COPY --from=builder /app/public ./public
 COPY --from=builder /app/messages ./messages
 COPY --from=builder /app/i18n.js ./i18n.js
 
+# The server only writes the images it resizes
+RUN mkdir -p .next/cache && chown node:node .next/cache
+USER node
+
 EXPOSE 3000
 
 CMD ["node", "server.js"]

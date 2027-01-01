@@ -1,5 +1,6 @@
 {
   "Nav": {
+    "author": "2026 version by <me>Toufik Ferhat</me>, based on <about>a two-person project from 2021–2022</about>.",
     "visualisation": "Analytics",
     "dashboard": "Dashboard",
     "explorer": "Explorer",
@@ -146,6 +147,7 @@
     "btn_submit": "Submit",
     "btn_submitting": "Checking...",
     "result_correct": "CORRECT Result!",
+    "announce_correct": "Right answer. Your score: {score} out of 100.",
     "result_incorrect": "Incorrect result",
     "result_rows_matched": "({user}/{expected} rows)",
     "score_yours": "Your score",
@@ -183,7 +185,12 @@
     "correct": "Well done!",
     "correct_msg": "Your query returns the expected results. Move on to the next lesson!",
     "incorrect": "Not quite...",
-    "incorrect_msg": "Your result doesn't match. Check the returned columns and data.",
+    "why_columns": "The exercise asks for {expected, plural, one {# column} other {# columns}}: {names}. Your result has {count}.",
+    "why_column_order": "Your columns are not in the requested order: {names}.",
+    "why_empty": "Your query returns no row. Check your filters and your joins.",
+    "why_rows": "Your result has {count, plural, one {# row} other {# rows}}, the exercise asks for {expected}. Check your filters and your joins.",
+    "why_values": "The number of rows is right, but not what they hold. This row is not expected: {example}.",
+    "why_order": "These are the right rows, but not in the requested order. Read the sort in the exercise again: it is on {names}.",
     "next_lesson": "Next lesson",
     "your_result": "Your result",
     "erase": "Erase my progress",
@@ -218,7 +225,8 @@
     "desc_project": "ProDataViz lets you explore the salaries and employment of French master's graduates, 2010 to 2020, then query the same data in SQL: 10 lessons and 20 challenges.",
     "tech_stack": "Tech Stack",
     "card_source": "Data Source",
-    "desc_source": "The data comes from the graduate employment survey of the French ministry of higher education, published on data.gouv.fr. National averages are kept in a table of their own.",
+    "desc_source": "The data comes from the ministry's graduate employment survey. The national values published by the ministry are kept in a table of their own. Simple means are calculated by this site. Regional unemployment and salaries come from INSEE, the French statistics office, according to the ministry's page.",
+    "source_credit": "Data: French Ministry of Higher Education and Research, <dataset>“Insertion professionnelle des diplômés de Master en universités et établissements assimilés”</dataset> (employment of master's graduates), 2010 to 2020 graduates, updated 30 October 2023, under the French <licence>Licence Ouverte v2.0 (Etalab)</licence> open licence. This site is independent: the ministry has neither reviewed nor endorsed it.",
     "kpi_period": "Period",
     "kpi_records": "Rows in the file",
     "kpi_universities": "Universities",
@@ -243,6 +251,9 @@
     "error_timeout": "The server is taking too long to answer.",
     "error_network": "The server cannot be reached.",
     "error_http": "The server returned an error.",
+    "page_error_title": "The page could not be displayed.",
+    "page_error": "The site may have been updated. Your solved challenges and the text of your queries are kept.",
+    "reload": "Reload",
     "year": "Year",
     "situation": "Situation",
     "diploma": "Degree",
@@ -291,6 +302,12 @@
     "scope": "{year}, {situation}, {diploma}. At least 30 respondents.",
     "excluded": "{count, plural, =0 {No fragile row left out.} one {# fragile row left out.} other {# fragile rows left out.}}",
     "out_of": "Top {shown} values out of {total}.",
+    "ties": "{count, plural, one {# more row equals} other {# more rows equal}} the last one shown.",
     "empty": "No value to rank for this choice."
+  },
+  "Share": {
+    "preview_alt": "Median net salary in computer science, 30 months after graduation, 2010 to 2020: the published national value and the simple mean of universities.",
+    "dataset": "Insertion professionnelle des diplômés de Master en universités et établissements assimilés",
+    "producer": "French Ministry of Higher Education and Research"
   }
 }

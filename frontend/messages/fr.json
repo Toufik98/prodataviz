@@ -1,5 +1,6 @@
 {
   "Nav": {
+    "author": "Version 2026 par <me>Toufik Ferhat</me>, d'après <about>un projet à deux de 2021-2022</about>.",
     "visualisation": "Visualisation",
     "dashboard": "Tableau de bord",
     "explorer": "Explorer",
@@ -146,6 +147,7 @@
     "btn_submit": "Soumettre",
     "btn_submitting": "Vérification...",
     "result_correct": "Résultat CORRECT !",
+    "announce_correct": "Bonne réponse. Votre score : {score} sur 100.",
     "result_incorrect": "Résultat incorrect",
     "result_rows_matched": "({user}/{expected} lignes)",
     "score_yours": "Votre score",
@@ -183,7 +185,12 @@
     "correct": "Bravo !",
     "correct_msg": "Votre requête retourne les bons résultats. Passez à la leçon suivante !",
     "incorrect": "Pas tout à fait...",
-    "incorrect_msg": "Votre résultat ne correspond pas. Vérifiez les colonnes et les données retournées.",
+    "why_columns": "L'exercice demande {expected, plural, one {# colonne} other {# colonnes}} : {names}. Votre résultat en a {count}.",
+    "why_column_order": "Vos colonnes ne sont pas dans l'ordre demandé : {names}.",
+    "why_empty": "Votre requête ne renvoie aucune ligne. Vérifiez vos filtres et vos jointures.",
+    "why_rows": "Votre résultat a {count, plural, one {# ligne} other {# lignes}}, l'exercice en demande {expected}. Vérifiez vos filtres et vos jointures.",
+    "why_values": "Le nombre de lignes est bon, mais pas leur contenu. Cette ligne n'est pas attendue : {example}.",
+    "why_order": "Les lignes sont les bonnes, mais pas dans l'ordre demandé. Relisez le tri de l'énoncé : il porte sur {names}.",
     "next_lesson": "Leçon suivante",
     "your_result": "Votre résultat",
     "erase": "Effacer ma progression",
@@ -218,7 +225,8 @@
     "desc_project": "ProDataViz permet d'explorer les salaires et l'emploi des diplômés de master en France, de 2010 à 2020, puis d'interroger les mêmes données en SQL : 10 leçons et 20 défis.",
     "tech_stack": "Outils techniques",
     "card_source": "Source des données",
-    "desc_source": "Les données viennent de l'enquête d'insertion professionnelle du ministère de l'Enseignement supérieur, publiée sur data.gouv.fr. Les moyennes nationales sont gardées dans une table à part.",
+    "desc_source": "Les données viennent de l'enquête d'insertion professionnelle du ministère. Les valeurs nationales publiées par le ministère sont gardées dans une table à part. Les moyennes simples sont calculées par ce site. Le chômage et les salaires régionaux viennent de l'INSEE, selon la fiche du ministère.",
+    "source_credit": "Données : ministère de l'Enseignement supérieur et de la Recherche, <dataset>« Insertion professionnelle des diplômés de Master en universités et établissements assimilés »</dataset>, diplômés de 2010 à 2020, mise à jour du 30 octobre 2023, sous <licence>Licence Ouverte v2.0 (Etalab)</licence>. Ce site est indépendant : le ministère ne l'a ni validé ni approuvé.",
     "kpi_period": "Période",
     "kpi_records": "Lignes du fichier",
     "kpi_universities": "Universités",
@@ -243,6 +251,9 @@
     "error_timeout": "Le serveur met trop de temps à répondre.",
     "error_network": "Le serveur est injoignable.",
     "error_http": "Le serveur a renvoyé une erreur.",
+    "page_error_title": "La page n'a pas pu s'afficher.",
+    "page_error": "Le site a peut-être été mis à jour. Vos défis résolus et le texte de vos requêtes sont gardés.",
+    "reload": "Recharger",
     "year": "Année",
     "situation": "Situation",
     "diploma": "Diplôme",
@@ -291,6 +302,12 @@
     "scope": "{year}, {situation}, {diploma}. Au moins 30 répondants.",
     "excluded": "{count, plural, =0 {Aucune ligne fragile écartée.} one {# ligne fragile écartée.} other {# lignes fragiles écartées.}}",
     "out_of": "{shown} premières valeurs sur {total}.",
+    "ties": "{count, plural, one {# autre ligne est} other {# autres lignes sont}} à égalité avec la dernière montrée.",
     "empty": "Aucune valeur à classer pour ce choix."
+  },
+  "Share": {
+    "preview_alt": "Salaire net médian en informatique, 30 mois après le diplôme, de 2010 à 2020 : la valeur nationale publiée et la moyenne simple des universités.",
+    "dataset": "Insertion professionnelle des diplômés de Master en universités et établissements assimilés",
+    "producer": "Ministère de l'Enseignement supérieur et de la Recherche"
   }
 }

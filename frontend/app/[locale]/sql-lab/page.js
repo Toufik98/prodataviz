@@ -5,7 +5,9 @@ import { apiPost } from '@/lib/api';
 import { useApi } from '@/lib/useApi';
 import SqlEditor from '@/components/SqlEditor';
 import { LoadError, Loading, useErrorText } from '@/components/Status';
+import { useDraft } from '@/lib/useDraft';
 import { useFormats } from '@/lib/useFormats';
+import { useRuns } from '@/lib/useRuns';
 import { useTranslations, useLocale } from 'next-intl';
 import { Database, ClipboardList, Table, Loader2, Play, Activity, AlertCircle, List, Zap, Clock, CheckCircle2, AlertTriangle, TrendingUp, ChevronDown, ChevronRight, Cpu } from 'lucide-react';
 
@@ -28,18 +30,16 @@ ORDER BY s.salaire_net_median DESC
 LIMIT 10;`;
 
     const schema = useApi('/api/sql/schema');
-    const [sql, setSql] = useState(DEFAULT_SQL);
+    const draft = useDraft('atelier', DEFAULT_SQL);
     const [result, setResult] = useState(null);
     const [explain, setExplain] = useState(null);
     const [error, setError] = useState(null);
-    const [loading, setLoading] = useState(false);
     const [expandedTables, setExpandedTables] = useState({});
     const [activeTab, setActiveTab] = useState('results');
 
-    const executeQuery = async (query = sql) => {
-        if (loading) return;
-        setLoading(true);
+    const [loading, executeQuery] = useRuns(async (query) => {
         setError(null);
+        setResult(null);
         setExplain(null);
         try {
             // One after the other: the API runs few queries at once, all visitors included.
@@ -50,11 +50,8 @@ LIMIT 10;`;
             setActiveTab('results');
         } catch (e) {
             setError(errorText(e));
-            setResult(null);
-            setExplain(null);
         }
-        setLoading(false);
-    };
+    });
 
     const toggleTable = (name) => {
         setExpandedTables(prev => ({ ...prev, [name]: !prev[name] }));
@@ -117,7 +114,7 @@ LIMIT 10;`;
                 {/* Editor + Results */}
                 <div className="editor-area">
                     <div className="editor-toolbar">
-                        <button className="btn btn-primary btn-sm" style={{ display: 'flex', alignItems: 'center', gap: '6px' }} onClick={() => executeQuery()} disabled={loading}>
+                        <button className="btn btn-primary btn-sm" style={{ display: 'flex', alignItems: 'center', gap: '6px' }} onClick={() => executeQuery(draft.text.current)} aria-disabled={loading}>
                             {loading ? <Loader2 size={16} className="animate-spin" /> : <Play size={16} />} {loading ? t('btn_executing') : t('btn_execute')}
                         </button>
                         <button className="btn btn-secondary btn-sm" style={{ display: 'flex', alignItems: 'center', gap: '6px' }} onClick={() => setActiveTab('explain')}>
@@ -129,7 +126,7 @@ LIMIT 10;`;
                     </div>
 
                     <div className="editor-wrapper">
-                        <SqlEditor height="280px" value={sql} onChange={setSql} onRun={executeQuery} />
+                        <SqlEditor height="280px" initial={draft.initial} onChange={draft.save} onRun={executeQuery} />
                     </div>
 
                     {/* Results Area */}
@@ -233,7 +230,9 @@ LIMIT 10;`;
                             </>
                         )}
 
-                        {!result && !error && (
+                        {loading && !result && <Loading label={t('btn_executing')} />}
+
+                        {!result && !error && !loading && (
                             <div className="empty-state" style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
                                 <div className="icon"><Database size={48} /></div>
                                 <p>{t('empty_state')}</p>

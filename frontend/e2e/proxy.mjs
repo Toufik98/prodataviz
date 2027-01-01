@@ -15,6 +15,7 @@ http.createServer((req, res) => {
         host: target.hostname,
         port: target.port,
         method: req.method,
+        agent: false, // a new connection each time: the API may be closing the one it left idle
         path: toApi ? req.url.slice(PREFIX.length) : req.url,
         headers: { ...req.headers, 'x-forwarded-host': req.headers.host, 'x-forwarded-proto': 'http' },
     }, answer => {

@@ -5,7 +5,10 @@ import ProgressCard from '@/components/ProgressCard';
 import SqlEditor from '@/components/SqlEditor';
 import { useErrorText } from '@/components/Status';
 import { apiPost } from '@/lib/api';
+import { checkAnswer } from '@/lib/checkAnswer.mjs';
 import { useProgress } from '@/lib/progress';
+import { useDraft } from '@/lib/useDraft';
+import { useRuns } from '@/lib/useRuns';
 import { useTranslations, useLocale } from 'next-intl';
 import {
     BookOpen, CheckCircle2, ChevronRight, Play, Loader2,
@@ -14,7 +17,9 @@ import {
 } from 'lucide-react';
 
 /* ============================================================
-   10 progressive SQL lessons using the ProDataViz database
+   10 progressive SQL lessons using the ProDataViz database.
+   In `practice`, `limit` and `sortedBy` (columns of the solution) say what the prompt
+   asks for: see lib/checkAnswer.mjs.
    ============================================================ */
 const LESSONS = [
     {
@@ -59,7 +64,7 @@ const LESSONS = [
             query: "SELECT id, nom\nFROM academie\nWHERE nom LIKE 'P%';",
         },
         practice: {
-            prompt: { fr: 'Trouvez toutes les disciplines du domaine "STS" (Sciences, Technologies, Santé)', en: 'Find all disciplines in the "STS" domain (Science, Technology, Health)' },
+            prompt: { fr: 'Trouvez toutes les disciplines du domaine "STS" (Sciences, Technologies, Santé). Affichez leur code et leur nom', en: 'Find all disciplines in the "STS" domain (Science, Technology, Health). Display their code and nom' },
             hint: { fr: 'Filtrez la table "discipline" avec WHERE code_domaine = \'STS\'', en: 'Filter the "discipline" table with WHERE code_domaine = \'STS\'' },
             solution: "SELECT code, nom FROM discipline WHERE code_domaine = 'STS';",
             startSql: "SELECT code, nom\nFROM discipline\nWHERE ",
@@ -86,6 +91,8 @@ const LESSONS = [
             prompt: { fr: 'Listez les 10 enquêtes les plus récentes, triées par année décroissante. Affichez annee, situation et diplome.', en: 'List the 10 most recent surveys, sorted by descending year. Display annee, situation and diplome.' },
             hint: { fr: 'Table "enquete", ORDER BY annee DESC', en: 'Table "enquete", ORDER BY annee DESC' },
             solution: "SELECT annee, situation, diplome FROM enquete ORDER BY annee DESC LIMIT 10;",
+            limit: 10,
+            sortedBy: [0],
             startSql: "SELECT annee, situation, diplome\nFROM enquete\n",
         },
     },
@@ -134,6 +141,7 @@ const LESSONS = [
             prompt: { fr: 'Comptez le nombre d\'universités par académie. Affichez id_academie et le nombre (nb). Triez par nombre décroissant.', en: 'Count the number of universities per academy. Display id_academie and the count (nb). Sort by descending count.' },
             hint: { fr: 'Table "etablissement", GROUP BY id_academie', en: 'Table "etablissement", GROUP BY id_academie' },
             solution: "SELECT id_academie, COUNT(*) AS nb FROM etablissement GROUP BY id_academie ORDER BY nb DESC;",
+            sortedBy: [1],
             startSql: "SELECT id_academie, COUNT(*) AS nb\nFROM etablissement\n",
         },
     },
@@ -158,6 +166,7 @@ const LESSONS = [
             prompt: { fr: 'Trouvez les académies ayant plus de 5 universités. Affichez id_academie et le nombre (nb), triés par nombre décroissant.', en: 'Find academies with more than 5 universities. Display id_academie and the count (nb), sorted by descending count.' },
             hint: { fr: 'GROUP BY id_academie HAVING COUNT(*) > 5', en: 'GROUP BY id_academie HAVING COUNT(*) > 5' },
             solution: "SELECT id_academie, COUNT(*) AS nb FROM etablissement GROUP BY id_academie HAVING COUNT(*) > 5 ORDER BY nb DESC;",
+            sortedBy: [1],
             startSql: "SELECT id_academie, COUNT(*) AS nb\nFROM etablissement\nGROUP BY id_academie\n",
         },
     },
@@ -182,6 +191,7 @@ const LESSONS = [
             prompt: { fr: 'Listez les disciplines avec le nom de leur domaine. Affichez "discipline" et "domaine". Triez par domaine puis discipline.', en: 'List disciplines with their domain name. Display "discipline" and "domaine". Sort by domain then discipline.' },
             hint: { fr: 'JOIN domaine dom ON d.code_domaine = dom.code', en: 'JOIN domaine dom ON d.code_domaine = dom.code' },
             solution: "SELECT d.nom AS discipline, dom.nom AS domaine FROM discipline d JOIN domaine dom ON d.code_domaine = dom.code ORDER BY dom.nom, d.nom;",
+            sortedBy: [1, 0],
             startSql: "SELECT d.nom AS discipline, dom.nom AS domaine\nFROM discipline d\nJOIN ",
         },
     },
@@ -206,6 +216,7 @@ const LESSONS = [
             prompt: { fr: 'Affichez université, discipline et année pour l\'Informatique (disc16) en 2020. Limitez à 10 résultats.', en: 'Display university, discipline and year for Computer Science (disc16) in 2020. Limit to 10 results.' },
             hint: { fr: 'Joignez statistique, etablissement, discipline et enquete. Filtrez avec WHERE.', en: 'Join statistique, etablissement, discipline and enquete. Filter with WHERE.' },
             solution: "SELECT e.nom AS universite, d.nom AS discipline, q.annee FROM statistique s JOIN etablissement e ON s.id_etablissement = e.id JOIN discipline d ON s.code_discipline = d.code JOIN enquete q ON s.id_enquete = q.id WHERE s.code_discipline = 'disc16' AND q.annee = '2020' LIMIT 10;",
+            limit: 10,
             startSql: "SELECT e.nom AS universite,\n       d.nom AS discipline,\n       q.annee\nFROM statistique s\n",
         },
     },
@@ -227,7 +238,7 @@ const LESSONS = [
             query: "SELECT e.nom, s.salaire_net_median\nFROM statistique s\nJOIN etablissement e ON s.id_etablissement = e.id\nJOIN enquete q ON s.id_enquete = q.id\nWHERE s.code_discipline = 'disc16'\n  AND q.annee = '2020'\n  AND q.situation = '30 mois après le diplôme'\n  AND s.salaire_net_median > (\n    SELECT n.salaire_net_median\n    FROM donnees_nationales n\n    JOIN enquete q ON n.id_enquete = q.id\n    WHERE n.code_discipline = 'disc16'\n      AND q.annee = '2020'\n      AND q.situation = '30 mois après le diplôme'\n)\nORDER BY s.salaire_net_median DESC;",
         },
         practice: {
-            prompt: { fr: 'Trouvez les disciplines dont le salaire moyen est supérieur à la moyenne de toutes les lignes, à 30 mois et hors totaux de domaine des deux côtés. Affichez "discipline" et "salaire_moyen" (arrondi).', en: 'Find disciplines whose average salary is above the average of all rows, at 30 months and excluding domain totals on both sides. Display "discipline" and "salaire_moyen" (rounded).' },
+            prompt: { fr: 'Trouvez les disciplines dont le salaire moyen est supérieur à la moyenne de toutes les lignes, à 30 mois et hors totaux de domaine des deux côtés. Affichez "discipline" et "salaire_moyen" (arrondi à l\'entier).', en: 'Find disciplines whose average salary is above the average of all rows, at 30 months and excluding domain totals on both sides. Display "discipline" and "salaire_moyen" (rounded to integer).' },
             hint: { fr: 'GROUP BY avec HAVING AVG(...) > (SELECT AVG(...) FROM ...). Mettez situation et est_total = 0 dans les deux WHERE', en: 'GROUP BY with HAVING AVG(...) > (SELECT AVG(...) FROM ...). Put situation and est_total = 0 in both WHERE clauses' },
             solution: "SELECT d.nom AS discipline, ROUND(AVG(s.salaire_net_median)) AS salaire_moyen FROM statistique s JOIN discipline d ON s.code_discipline = d.code JOIN enquete q ON s.id_enquete = q.id WHERE s.salaire_net_median IS NOT NULL AND q.situation = '30 mois après le diplôme' AND s.est_total = 0 GROUP BY d.code, d.nom HAVING AVG(s.salaire_net_median) > (SELECT AVG(s.salaire_net_median) FROM statistique s JOIN enquete q ON s.id_enquete = q.id WHERE s.salaire_net_median IS NOT NULL AND q.situation = '30 mois après le diplôme' AND s.est_total = 0) ORDER BY salaire_moyen DESC;",
             startSql: "SELECT d.nom AS discipline,\n       ROUND(AVG(s.salaire_net_median)) AS salaire_moyen\nFROM statistique s\nJOIN discipline d ON s.code_discipline = d.code\nJOIN enquete q ON s.id_enquete = q.id\nWHERE s.salaire_net_median IS NOT NULL\n  AND q.situation = '30 mois après le diplôme'\n  AND s.est_total = 0\nGROUP BY d.code, d.nom\nHAVING ",
@@ -259,6 +270,244 @@ const LESSONS = [
     },
 ];
 
+/** The example of a lesson. Its key is the lesson: a late answer never lands under another one. */
+function Example({ lesson, lang }) {
+    const t = useTranslations('SqlLearn');
+    const errorText = useErrorText();
+    const [result, setResult] = useState(null);
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState(null);
+
+    const runExample = async () => {
+        setLoading(true);
+        setError(null);
+        try {
+            const res = await apiPost(`/api/sql/execute?lang=${lang}`, { sql: lesson.example.query });
+            setResult(res);
+        } catch (e) {
+            setError(errorText(e));
+        }
+        setLoading(false);
+    };
+
+    return (
+        <div className="learn-section">
+            <div className="learn-section-header">
+                <Play size={18} />
+                <h2>{t('section_example')}</h2>
+            </div>
+            <p style={{ marginBottom: 16, color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
+                {lesson.example.description[lang]}
+            </p>
+            <div className="learn-editor-block">
+                <pre className="learn-example-sql">{lesson.example.query}</pre>
+                <button className="btn btn-primary btn-sm" onClick={runExample} disabled={loading} style={{ marginTop: 12 }}>
+                    {loading
+                        ? <><Loader2 size={14} className="animate-spin" /> {t('running')}</>
+                        : <><Play size={14} /> {t('run_example')}</>}
+                </button>
+            </div>
+            {error && (
+                <div className="learn-error" role="alert">
+                    <AlertCircle size={16} /> {error}
+                </div>
+            )}
+            {result && (
+                <div className="learn-result-table">
+                    <div className="learn-result-meta">
+                        <span>{t('rows', { count: result.row_count })}</span>
+                        <span>{result.execution_time_ms} ms</span>
+                    </div>
+                    <div style={{ overflowX: 'auto' }}>
+                        <table className="data-table" style={{ fontSize: '0.85rem' }}>
+                            <thead>
+                                <tr>
+                                    {result.columns.map(c => <th key={c}>{c}</th>)}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {result.rows.slice(0, 20).map((row, i) => (
+                                    <tr key={i}>
+                                        {result.columns.map(c => (
+                                            <td key={c} className={typeof row[c] === 'number' ? 'num' : ''}>
+                                                {row[c] != null ? String(row[c]) : <span style={{ color: 'var(--text-muted)' }}>NULL</span>}
+                                            </td>
+                                        ))}
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
+
+/** The exercise of a lesson. Its key is the lesson: another one starts afresh. */
+function Practice({ lesson, lang, onSolved, onNext }) {
+    const t = useTranslations('SqlLearn');
+    const errorText = useErrorText();
+    const { prompt, hint, solution, startSql, limit, sortedBy } = lesson.practice;
+
+    const draft = useDraft(`lecon-${lesson.id}`, startSql);
+    const [resets, setResets] = useState(0);
+    const [result, setResult] = useState(null);
+    const [error, setError] = useState(null);
+    const [correct, setCorrect] = useState(null);
+    const [why, setWhy] = useState(null);
+    const [showHint, setShowHint] = useState(false);
+    const [showSolution, setShowSolution] = useState(false);
+
+    const [loading, run] = useRuns(async (query) => {
+        setError(null);
+        setResult(null);
+        setCorrect(null);
+        try {
+            // One after the other: the API runs few queries at once, all visitors included.
+            const answer = await apiPost(`/api/sql/execute?lang=${lang}`, { sql: query });
+            const allowed = await apiPost(`/api/sql/execute?lang=${lang}`, { sql: solution.replace(/ LIMIT \d+;$/, ';') });
+            const reason = checkAnswer(answer, allowed, { limit, sortedBy });
+            setResult(answer);
+            setWhy(reason);
+            setCorrect(reason === null);
+            if (reason === null) onSolved();
+        } catch (e) {
+            setError(errorText(e));
+        }
+    });
+
+    const reset = () => {
+        draft.reset();
+        setResets(resets + 1); // a new editor
+        setResult(null);
+        setError(null);
+        setCorrect(null);
+        setShowHint(false);
+        setShowSolution(false);
+    };
+
+    return (
+        <div className="learn-section learn-practice">
+            <div className="learn-section-header">
+                <GraduationCap size={18} />
+                <h2>{t('section_practice')}</h2>
+                {correct === true && (
+                    <span className="badge badge-success" style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 4 }}>
+                        <CheckCircle2 size={12} /> {t('correct')}
+                    </span>
+                )}
+            </div>
+            <div className="learn-practice-prompt">
+                <p>{prompt[lang]}</p>
+            </div>
+
+            <div style={{ border: '1px solid var(--glass-border-strong)', borderRadius: 'var(--radius-md)', overflow: 'hidden', marginBottom: 16 }}>
+                <SqlEditor
+                    key={resets}
+                    height="180px"
+                    initial={draft.initial}
+                    onChange={draft.save}
+                    onRun={run}
+                />
+            </div>
+
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
+                <button className="btn btn-primary btn-sm" onClick={() => run(draft.text.current)} aria-disabled={loading}>
+                    {loading
+                        ? <><Loader2 size={14} className="animate-spin" /> {t('checking')}</>
+                        : <><Play size={14} /> {t('submit_answer')}</>}
+                </button>
+                <button className="btn btn-secondary btn-sm" onClick={() => setShowHint(!showHint)}>
+                    <Lightbulb size={14} /> {t('hint')}
+                </button>
+                <button className="btn btn-secondary btn-sm" onClick={() => setShowSolution(!showSolution)}>
+                    {showSolution ? <EyeOff size={14} /> : <Eye size={14} />} {t('solution')}
+                </button>
+                <button className="btn btn-secondary btn-sm" onClick={reset}>
+                    <RotateCcw size={14} /> {t('reset')}
+                </button>
+            </div>
+
+            {showHint && (
+                <div className="learn-hint">
+                    <Lightbulb size={16} style={{ color: '#fbbf24', flexShrink: 0 }} />
+                    <span>{hint[lang]}</span>
+                </div>
+            )}
+
+            {showSolution && (
+                <div className="learn-solution">
+                    <pre>{solution}</pre>
+                </div>
+            )}
+
+            {error && (
+                <div className="learn-error" role="alert">
+                    <AlertCircle size={16} /> {error}
+                </div>
+            )}
+
+            {/* Always there: a region that arrives with its text is not read. A refusal is an alert. */}
+            <div role="status" data-verdict>
+                {correct === true && (
+                    <div className="learn-feedback learn-feedback-correct">
+                        <CheckCircle2 size={20} />
+                        <div>
+                            <strong>{t('correct')}</strong>
+                            <p>{t('correct_msg')}</p>
+                        </div>
+                        {onNext && (
+                            <button className="btn btn-primary btn-sm" onClick={onNext} style={{ marginLeft: 'auto' }}>
+                                {t('next_lesson')} <ArrowRight size={14} />
+                            </button>
+                        )}
+                    </div>
+                )}
+            </div>
+
+            {correct === false && (
+                <div className="learn-feedback learn-feedback-wrong" role="alert">
+                    <AlertCircle size={20} />
+                    <div>
+                        <strong>{t('incorrect')}</strong>
+                        <p>{t(...why)}</p>
+                    </div>
+                </div>
+            )}
+
+            {result && correct !== null && (
+                <div className="learn-result-table" style={{ marginTop: 16 }}>
+                    <div className="learn-result-meta">
+                        <span>{t('your_result')}: {t('rows', { count: result.row_count })}</span>
+                        <span>{result.execution_time_ms} ms</span>
+                    </div>
+                    <div style={{ overflowX: 'auto', maxHeight: 300 }}>
+                        <table className="data-table" style={{ fontSize: '0.85rem' }}>
+                            <thead>
+                                <tr>
+                                    {result.columns.map(c => <th key={c}>{c}</th>)}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {result.rows.slice(0, 15).map((row, i) => (
+                                    <tr key={i}>
+                                        {result.columns.map(c => (
+                                            <td key={c} className={typeof row[c] === 'number' ? 'num' : ''}>
+                                                {row[c] != null ? String(row[c]) : <span style={{ color: 'var(--text-muted)' }}>NULL</span>}
+                                            </td>
+                                        ))}
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
+
 /* ============================================================
    Component
    ============================================================ */
@@ -268,84 +517,10 @@ export default function ApprendreSql() {
 
     const [activeIdx, setActiveIdx] = useState(0);
     const { done: completed, save, erase } = useProgress('lecons');
-    const errorText = useErrorText();
-
-    // Example state
-    const [exampleResult, setExampleResult] = useState(null);
-    const [exampleLoading, setExampleLoading] = useState(false);
-    const [exampleError, setExampleError] = useState(null);
-
-    // Practice state
-    const [practiceSql, setPracticeSql] = useState('');
-    const [practiceResult, setPracticeResult] = useState(null);
-    const [practiceLoading, setPracticeLoading] = useState(false);
-    const [practiceError, setPracticeError] = useState(null);
-    const [practiceCorrect, setPracticeCorrect] = useState(null);
-    const [showHint, setShowHint] = useState(false);
-    const [showSolution, setShowSolution] = useState(false);
 
     const lesson = LESSONS[activeIdx];
     const lang = locale === 'en' ? 'en' : 'fr';
     const totalCompleted = LESSONS.filter(l => completed[l.id]).length;
-
-    const selectLesson = (idx) => {
-        setActiveIdx(idx);
-        setExampleResult(null);
-        setExampleError(null);
-        setPracticeResult(null);
-        setPracticeError(null);
-        setPracticeCorrect(null);
-        setShowHint(false);
-        setShowSolution(false);
-        setPracticeSql(LESSONS[idx].practice.startSql);
-    };
-
-    const runExample = async () => {
-        setExampleLoading(true);
-        setExampleError(null);
-        try {
-            const res = await apiPost(`/api/sql/execute?lang=${lang}`, { sql: lesson.example.query });
-            setExampleResult(res);
-        } catch (e) {
-            setExampleError(errorText(e));
-        }
-        setExampleLoading(false);
-    };
-
-    const runPractice = async (query = practiceSql) => {
-        if (practiceLoading) return;
-        setPracticeLoading(true);
-        setPracticeError(null);
-        setPracticeCorrect(null);
-        try {
-            // One after the other: the API runs few queries at once, all visitors included.
-            const userRes = await apiPost(`/api/sql/execute?lang=${lang}`, { sql: query || lesson.practice.startSql });
-            const solRes = await apiPost(`/api/sql/execute?lang=${lang}`, { sql: lesson.practice.solution });
-            setPracticeResult(userRes);
-
-            // Compare results
-            const userVals = JSON.stringify(userRes.rows.map(r => Object.values(r)));
-            const solVals = JSON.stringify(solRes.rows.map(r => Object.values(r)));
-            const isCorrect = userVals === solVals;
-            setPracticeCorrect(isCorrect);
-
-            if (isCorrect) {
-                save(lesson.id, true);
-            }
-        } catch (e) {
-            setPracticeError(errorText(e));
-        }
-        setPracticeLoading(false);
-    };
-
-    const resetPractice = () => {
-        setPracticeSql(lesson.practice.startSql);
-        setPracticeResult(null);
-        setPracticeError(null);
-        setPracticeCorrect(null);
-        setShowHint(false);
-        setShowSolution(false);
-    };
 
     return (
         <>
@@ -373,7 +548,7 @@ export default function ApprendreSql() {
                         <button
                             key={l.id}
                             className={`learn-lesson-btn ${idx === activeIdx ? 'active' : ''} ${completed[l.id] ? 'completed' : ''}`}
-                            onClick={() => selectLesson(idx)}
+                            onClick={() => setActiveIdx(idx)}
                         >
                             <span className="learn-lesson-num">
                                 {completed[l.id] ? <CheckCircle2 size={16} /> : l.icon}
@@ -412,172 +587,9 @@ export default function ApprendreSql() {
                         <pre className="learn-syntax">{lesson.syntax}</pre>
                     </div>
 
-                    {/* Interactive example */}
-                    <div className="learn-section">
-                        <div className="learn-section-header">
-                            <Play size={18} />
-                            <h2>{t('section_example')}</h2>
-                        </div>
-                        <p style={{ marginBottom: 16, color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
-                            {lesson.example.description[lang]}
-                        </p>
-                        <div className="learn-editor-block">
-                            <pre className="learn-example-sql">{lesson.example.query}</pre>
-                            <button className="btn btn-primary btn-sm" onClick={runExample} disabled={exampleLoading} style={{ marginTop: 12 }}>
-                                {exampleLoading
-                                    ? <><Loader2 size={14} className="animate-spin" /> {t('running')}</>
-                                    : <><Play size={14} /> {t('run_example')}</>}
-                            </button>
-                        </div>
-                        {exampleError && (
-                            <div className="learn-error">
-                                <AlertCircle size={16} /> {exampleError}
-                            </div>
-                        )}
-                        {exampleResult && (
-                            <div className="learn-result-table">
-                                <div className="learn-result-meta">
-                                    <span>{t('rows', { count: exampleResult.row_count })}</span>
-                                    <span>{exampleResult.execution_time_ms} ms</span>
-                                </div>
-                                <div style={{ overflowX: 'auto' }}>
-                                    <table className="data-table" style={{ fontSize: '0.85rem' }}>
-                                        <thead>
-                                            <tr>
-                                                {exampleResult.columns.map(c => <th key={c}>{c}</th>)}
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {exampleResult.rows.slice(0, 20).map((row, i) => (
-                                                <tr key={i}>
-                                                    {exampleResult.columns.map(c => (
-                                                        <td key={c} className={typeof row[c] === 'number' ? 'num' : ''}>
-                                                            {row[c] != null ? String(row[c]) : <span style={{ color: 'var(--text-muted)' }}>NULL</span>}
-                                                        </td>
-                                                    ))}
-                                                </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
-                                </div>
-                            </div>
-                        )}
-                    </div>
+                    <Example key={lesson.id} lesson={lesson} lang={lang} />
 
-                    {/* Practice */}
-                    <div className="learn-section learn-practice">
-                        <div className="learn-section-header">
-                            <GraduationCap size={18} />
-                            <h2>{t('section_practice')}</h2>
-                            {practiceCorrect === true && (
-                                <span className="badge badge-success" style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 4 }}>
-                                    <CheckCircle2 size={12} /> {t('correct')}
-                                </span>
-                            )}
-                        </div>
-                        <div className="learn-practice-prompt">
-                            <p>{lesson.practice.prompt[lang]}</p>
-                        </div>
-
-                        <div style={{ border: '1px solid var(--glass-border-strong)', borderRadius: 'var(--radius-md)', overflow: 'hidden', marginBottom: 16 }}>
-                            <SqlEditor
-                                height="180px"
-                                value={practiceSql || lesson.practice.startSql}
-                                onChange={setPracticeSql}
-                                onRun={runPractice}
-                            />
-                        </div>
-
-                        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
-                            <button className="btn btn-primary btn-sm" onClick={() => runPractice()} disabled={practiceLoading}>
-                                {practiceLoading
-                                    ? <><Loader2 size={14} className="animate-spin" /> {t('checking')}</>
-                                    : <><Play size={14} /> {t('submit_answer')}</>}
-                            </button>
-                            <button className="btn btn-secondary btn-sm" onClick={() => setShowHint(!showHint)}>
-                                <Lightbulb size={14} /> {t('hint')}
-                            </button>
-                            <button className="btn btn-secondary btn-sm" onClick={() => setShowSolution(!showSolution)}>
-                                {showSolution ? <EyeOff size={14} /> : <Eye size={14} />} {t('solution')}
-                            </button>
-                            <button className="btn btn-secondary btn-sm" onClick={resetPractice}>
-                                <RotateCcw size={14} /> {t('reset')}
-                            </button>
-                        </div>
-
-                        {showHint && (
-                            <div className="learn-hint">
-                                <Lightbulb size={16} style={{ color: '#fbbf24', flexShrink: 0 }} />
-                                <span>{lesson.practice.hint[lang]}</span>
-                            </div>
-                        )}
-
-                        {showSolution && (
-                            <div className="learn-solution">
-                                <pre>{lesson.practice.solution}</pre>
-                            </div>
-                        )}
-
-                        {practiceError && (
-                            <div className="learn-error">
-                                <AlertCircle size={16} /> {practiceError}
-                            </div>
-                        )}
-
-                        {practiceCorrect === true && (
-                            <div className="learn-feedback learn-feedback-correct">
-                                <CheckCircle2 size={20} />
-                                <div>
-                                    <strong>{t('correct')}</strong>
-                                    <p>{t('correct_msg')}</p>
-                                </div>
-                                {activeIdx < LESSONS.length - 1 && (
-                                    <button className="btn btn-primary btn-sm" onClick={() => selectLesson(activeIdx + 1)} style={{ marginLeft: 'auto' }}>
-                                        {t('next_lesson')} <ArrowRight size={14} />
-                                    </button>
-                                )}
-                            </div>
-                        )}
-
-                        {practiceCorrect === false && (
-                            <div className="learn-feedback learn-feedback-wrong">
-                                <AlertCircle size={20} />
-                                <div>
-                                    <strong>{t('incorrect')}</strong>
-                                    <p>{t('incorrect_msg')}</p>
-                                </div>
-                            </div>
-                        )}
-
-                        {practiceResult && practiceCorrect !== null && (
-                            <div className="learn-result-table" style={{ marginTop: 16 }}>
-                                <div className="learn-result-meta">
-                                    <span>{t('your_result')}: {t('rows', { count: practiceResult.row_count })}</span>
-                                    <span>{practiceResult.execution_time_ms} ms</span>
-                                </div>
-                                <div style={{ overflowX: 'auto', maxHeight: 300 }}>
-                                    <table className="data-table" style={{ fontSize: '0.85rem' }}>
-                                        <thead>
-                                            <tr>
-                                                {practiceResult.columns.map(c => <th key={c}>{c}</th>)}
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {practiceResult.rows.slice(0, 15).map((row, i) => (
-                                                <tr key={i}>
-                                                    {practiceResult.columns.map(c => (
-                                                        <td key={c} className={typeof row[c] === 'number' ? 'num' : ''}>
-                                                            {row[c] != null ? String(row[c]) : <span style={{ color: 'var(--text-muted)' }}>NULL</span>}
-                                                        </td>
-                                                    ))}
-                                                </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
-                                </div>
-                            </div>
-                        )}
-                    </div>
+                    <Practice key={lesson.id} lesson={lesson} lang={lang} onSolved={() => save(lesson.id, true)} onNext={activeIdx < LESSONS.length - 1 ? () => setActiveIdx(activeIdx + 1) : null} />
                 </div>
             </div>
         </>

@@ -12,11 +12,12 @@ Endpoints:
 """
 import re
 import time
-from collections import Counter
+from functools import cache
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import text
 from sqlalchemy.orm import Session
+from ..answers import is_correct, why_refused
 from ..database import get_db
 from ..sandbox import clean, run
 from ..schemas import SqlQuery
@@ -140,10 +141,6 @@ def compute_complexity_score(sql: str, plan_rows: list, lang: str = "fr") -> dic
 # SQL Challenges
 # ──────────────────────────────────────────────
 
-# In the solutions that count or average over several disciplines: without it, a domain total is added to its
-# details. Written the same way everywhere, so that the check can take it out.
-NO_TOTALS = " AND s.est_total = 0"
-
 CHALLENGES = [
     {
         "id": 1,
@@ -219,13 +216,13 @@ CHALLENGES = [
         "id": 6,
         "level": 2,
         "title": {"fr": "Top 5 salaires en Informatique", "en": "Top 5 salaries in CS"},
-        "question": {"fr": "Trouvez les 5 universités avec le meilleur salaire net médian en Informatique (disc16) à 30 mois. Retournez 'universite' (nom de l'établissement) et 'salaire_net_median'.", "en": "Find the 5 universities with the best median net salary in Computer Science (disc16) at 30 months. Return 'universite' (establishment name) and 'salaire_net_median'."},
+        "question": {"fr": "Trouvez les 5 universités avec le meilleur salaire net médian en Informatique (disc16) à 30 mois, toutes années confondues. Chaque nom n'apparaît qu'une fois, avec son meilleur salaire. Retournez 'universite' (nom de l'établissement) et 'salaire_net_median'.", "en": "Find the 5 universities with the best median net salary in Computer Science (disc16) at 30 months, all years combined. Each name appears only once, with its best salary. Return 'universite' (establishment name) and 'salaire_net_median'."},
         "expected_columns": ["universite", "salaire_net_median"],
         "expected_row_count": 5,
-        "hints": {"fr": ["Joignez statistique, etablissement et enquete (3 tables)", "Filtrez sur code_discipline = 'disc16' et situation = '30 mois après le diplôme'", "N'oubliez pas WHERE salaire_net_median IS NOT NULL"], "en": ["Join statistique, etablissement and enquete (3 tables)", "Filter on code_discipline = 'disc16' and situation = '30 mois après le diplôme'", "Don't forget WHERE salaire_net_median IS NOT NULL"]},
-        "optimal_query": "SELECT e.nom AS universite, s.salaire_net_median FROM statistique s JOIN etablissement e ON s.id_etablissement = e.id JOIN enquete q ON s.id_enquete = q.id WHERE s.code_discipline = 'disc16' AND q.situation = '30 mois après le diplôme' AND s.salaire_net_median IS NOT NULL ORDER BY s.salaire_net_median DESC LIMIT 5",
+        "hints": {"fr": ["Joignez statistique, etablissement et enquete (3 tables)", "Filtrez sur code_discipline = 'disc16' et situation = '30 mois après le diplôme'", "Une université a une ligne par enquête : gardez la meilleure avec MAX(). Ici, regroupez par e.nom et non par e.id : la question veut chaque nom une seule fois, et cinq noms ont deux codes"], "en": ["Join statistique, etablissement and enquete (3 tables)", "Filter on code_discipline = 'disc16' and situation = '30 mois après le diplôme'", "A university has one row per survey: keep the best one with MAX(). Here, group by e.nom, not by e.id: the question wants each name only once, and five names have two codes"]},
+        "optimal_query": "SELECT e.nom AS universite, MAX(s.salaire_net_median) AS salaire_net_median FROM statistique s JOIN etablissement e ON s.id_etablissement = e.id JOIN enquete q ON s.id_enquete = q.id WHERE s.code_discipline = 'disc16' AND q.situation = '30 mois après le diplôme' GROUP BY e.nom ORDER BY MAX(s.salaire_net_median) DESC LIMIT 5",
         "optimal_score": 90,
-        "explanation": {"fr": "3 JOINs sur clés primaires (O(1) chacun). L'index sur salaire accélère le tri.", "en": "3 JOINs on primary keys (O(1) each). The index on salary speeds up sorting."},
+        "explanation": {"fr": "GROUP BY sur le nom, car une université qui change de statut change de code. MAX() ignore les valeurs absentes.", "en": "GROUP BY on the name, because a university that changes status changes code. MAX() ignores missing values."},
     },
     {
         "id": 7,
@@ -244,11 +241,12 @@ CHALLENGES = [
         "id": 8,
         "level": 2,
         "title": {"fr": "Universités performantes", "en": "High-performing universities"},
-        "question": {"fr": "Trouvez les universités qui ont un taux d'insertion > 95% dans au moins 3 disciplines différentes (hors totaux de domaine, toutes années et situations confondues). Retournez 'universite' (nom) et 'nb_disciplines'.", "en": "Find universities that have a placement rate > 95% in at least 3 different disciplines (excluding domain totals, all years and situations combined). Return 'universite' (name) and 'nb_disciplines'."},
+        "question": {"fr": "Trouvez les universités qui ont un taux d'insertion > 95% dans au moins 3 disciplines différentes (hors totaux de domaine, toutes années et situations confondues). Une université est identifiée par son code (etablissement.id) : certaines en ont changé, leur nom peut donc revenir deux fois. Retournez 'universite' (nom) et 'nb_disciplines'.", "en": "Find universities that have a placement rate > 95% in at least 3 different disciplines (excluding domain totals, all years and situations combined). A university is identified by its code (etablissement.id): some of them changed it, so their name may appear twice. Return 'universite' (name) and 'nb_disciplines'."},
         "expected_columns": ["universite", "nb_disciplines"],
         "expected_row_count": None,
-        "hints": {"fr": ["Utilisez GROUP BY et HAVING avec COUNT(DISTINCT ...)", "Le filtre sur le nombre de disciplines doit être dans HAVING, pas WHERE", "Certaines lignes sont le total d'autres lignes : écartez-les avec est_total = 0"], "en": ["Use GROUP BY and HAVING with COUNT(DISTINCT ...)", "The filter on the number of disciplines must be in HAVING, not WHERE", "Some rows are the total of other rows: leave them out with est_total = 0"]},
+        "hints": {"fr": ["Utilisez GROUP BY et HAVING avec COUNT(DISTINCT ...)", "Le filtre sur le nombre de disciplines doit être dans HAVING, pas WHERE", "Regroupez par e.id et non par e.nom : cinq noms ont deux codes", "Certaines lignes sont le total d'autres lignes : écartez-les avec est_total = 0"], "en": ["Use GROUP BY and HAVING with COUNT(DISTINCT ...)", "The filter on the number of disciplines must be in HAVING, not WHERE", "Group by e.id, not by e.nom: five names have two codes", "Some rows are the total of other rows: leave them out with est_total = 0"]},
         "optimal_query": "SELECT e.nom AS universite, COUNT(DISTINCT s.code_discipline) AS nb_disciplines FROM statistique s JOIN etablissement e ON s.id_etablissement = e.id WHERE s.taux_insertion > 95 AND s.taux_insertion IS NOT NULL AND s.est_total = 0 GROUP BY e.id, e.nom HAVING COUNT(DISTINCT s.code_discipline) >= 3 ORDER BY nb_disciplines DESC",
+        "by_name": ("GROUP BY e.id, e.nom", "GROUP BY e.nom"),
         "optimal_score": 80,
         "explanation": {"fr": "HAVING filtre après le GROUP BY. COUNT(DISTINCT) est nécessaire pour éviter les doublons par année.", "en": "HAVING filters after the GROUP BY. COUNT(DISTINCT) is necessary to avoid duplicates by year."},
     },
@@ -261,6 +259,8 @@ CHALLENGES = [
         "expected_row_count": 2,
         "hints": {"fr": ["Utilisez CASE WHEN sur id_academie pour créer la colonne 'zone'", "Joignez etablissement pour accéder à l'académie"], "en": ["Use CASE WHEN on id_academie to create the 'zone' column", "Join etablissement to access the academy"]},
         "optimal_query": "SELECT CASE WHEN e.id_academie = 'A01' THEN 'Paris' ELSE 'Province' END AS zone, ROUND(AVG(s.salaire_net_median)) AS salaire_moyen FROM statistique s JOIN etablissement e ON s.id_etablissement = e.id JOIN enquete q ON s.id_enquete = q.id WHERE s.code_discipline = 'disc02' AND q.situation = '30 mois après le diplôme' AND s.salaire_net_median IS NOT NULL GROUP BY zone ORDER BY salaire_moyen DESC",
+        # The question asks for no rounding.
+        "free_rounding": {"columns": [1], "query": "SELECT CASE WHEN e.id_academie = 'A01' THEN 'Paris' ELSE 'Province' END AS zone, AVG(s.salaire_net_median) AS salaire_moyen FROM statistique s JOIN etablissement e ON s.id_etablissement = e.id JOIN enquete q ON s.id_enquete = q.id WHERE s.code_discipline = 'disc02' AND q.situation = '30 mois après le diplôme' AND s.salaire_net_median IS NOT NULL GROUP BY zone"},
         "optimal_score": 85,
         "explanation": {"fr": "CASE WHEN dans le SELECT crée un champ calculé. GROUP BY sur la zone agrège correctement.", "en": "CASE WHEN in SELECT creates a calculated field. GROUP BY on the zone aggregates correctly."},
     },
@@ -285,6 +285,15 @@ CHALLENGES = [
         "expected_row_count": None,
         "hints": {"fr": ["Utilisez RANK() ou ROW_NUMBER() avec OVER(ORDER BY ...)", "Ce sont des fonctions de fenêtrage (window functions)"], "en": ["Use RANK() or ROW_NUMBER() with OVER(ORDER BY ...)", "These are window functions"]},
         "optimal_query": "SELECT RANK() OVER (ORDER BY s.salaire_net_median DESC) AS rang, e.nom AS universite, s.salaire_net_median FROM statistique s JOIN etablissement e ON s.id_etablissement = e.id JOIN enquete q ON s.id_enquete = q.id WHERE s.code_discipline = 'disc16' AND q.annee = '2020' AND q.situation = '30 mois après le diplôme' AND q.diplome = 'MASTER LMD' AND s.salaire_net_median IS NOT NULL ORDER BY rang",
+        # The question does not say how to number equal salaries, and the hint offers both functions.
+        "also_accepted": [
+            "SELECT ROW_NUMBER() OVER (ORDER BY s.salaire_net_median DESC) AS rang, e.nom AS universite, s.salaire_net_median FROM statistique s JOIN etablissement e ON s.id_etablissement = e.id JOIN enquete q ON s.id_enquete = q.id WHERE s.code_discipline = 'disc16' AND q.annee = '2020' AND q.situation = '30 mois après le diplôme' AND q.diplome = 'MASTER LMD' AND s.salaire_net_median IS NOT NULL ORDER BY rang",
+            "SELECT DENSE_RANK() OVER (ORDER BY s.salaire_net_median DESC) AS rang, e.nom AS universite, s.salaire_net_median FROM statistique s JOIN etablissement e ON s.id_etablissement = e.id JOIN enquete q ON s.id_enquete = q.id WHERE s.code_discipline = 'disc16' AND q.annee = '2020' AND q.situation = '30 mois après le diplôme' AND q.diplome = 'MASTER LMD' AND s.salaire_net_median IS NOT NULL ORDER BY rang",
+        ],
+        "ties": {
+            "query": "SELECT e.nom AS universite, s.salaire_net_median FROM statistique s JOIN etablissement e ON s.id_etablissement = e.id JOIN enquete q ON s.id_enquete = q.id WHERE s.code_discipline = 'disc16' AND q.annee = '2020' AND q.situation = '30 mois après le diplôme' AND q.diplome = 'MASTER LMD' AND s.salaire_net_median IS NOT NULL",
+            "columns": [1, 2], "fixed": [0, 2],
+        },
         "optimal_score": 85,
         "explanation": {"fr": "RANK() gère automatiquement les ex æquo. OVER() définit la fenêtre de tri.", "en": "RANK() automatically handles ties. OVER() defines the sort window."},
     },
@@ -297,6 +306,8 @@ CHALLENGES = [
         "expected_row_count": None,
         "hints": {"fr": ["Utilisez LAG() OVER (ORDER BY annee) pour obtenir l'année précédente", "La variation = valeur actuelle - LAG()", "Encapsulez dans une CTE pour calculer la différence"], "en": ["Use LAG() OVER (ORDER BY annee) to get the previous year", "Variation = current value - LAG()", "Wrap in a CTE to calculate the difference"]},
         "optimal_query": "WITH yearly AS (SELECT q.annee, ROUND(AVG(s.salaire_net_median)) AS salaire_moyen FROM statistique s JOIN enquete q ON s.id_enquete = q.id WHERE s.code_discipline = 'disc16' AND q.situation = '30 mois après le diplôme' AND s.salaire_net_median IS NOT NULL GROUP BY q.annee) SELECT annee, salaire_moyen, salaire_moyen - LAG(salaire_moyen) OVER (ORDER BY annee) AS variation FROM yearly ORDER BY annee",
+        # The question asks for no rounding, neither of the averages nor of their difference.
+        "free_rounding": {"columns": [1, 2], "difference": 2, "query": "WITH yearly AS (SELECT q.annee, AVG(s.salaire_net_median) AS salaire_moyen FROM statistique s JOIN enquete q ON s.id_enquete = q.id WHERE s.code_discipline = 'disc16' AND q.situation = '30 mois après le diplôme' AND s.salaire_net_median IS NOT NULL GROUP BY q.annee) SELECT annee, salaire_moyen, salaire_moyen - LAG(salaire_moyen) OVER (ORDER BY annee) AS variation FROM yearly"},
         "optimal_score": 85,
         "explanation": {"fr": "CTE 'yearly' calcule les moyennes. LAG() accède à la ligne précédente dans la fenêtre.", "en": "CTE 'yearly' calculates the averages. LAG() accesses the previous row in the ordered window."},
     },
@@ -322,11 +333,12 @@ CHALLENGES = [
         "id": 14,
         "level": 3,
         "title": {"fr": "Au-dessus de la moyenne de l'académie", "en": "Above the academy average"},
-        "question": {"fr": "Trouvez les universités dont le salaire net médian moyen (30 mois, toutes disciplines, hors totaux de domaine) dépasse la moyenne de leur académie. Arrondissez à l'entier le salaire moyen de chaque université, puis la moyenne de ces salaires par académie. Retournez 'universite', 'academie', 'salaire_moyen', 'moyenne_academie'.", "en": "Find universities whose average median net salary (30 months, all disciplines, excluding domain totals) is above the average of their academy. Round the average salary of each university to an integer, then the average of these salaries by academy. Return 'universite', 'academie', 'salaire_moyen', 'moyenne_academie'."},
+        "question": {"fr": "Trouvez les universités dont le salaire net médian moyen (30 mois, toutes disciplines, hors totaux de domaine) dépasse la moyenne de leur académie. Arrondissez à l'entier le salaire moyen de chaque université, puis la moyenne de ces salaires par académie. Une université est identifiée par son code (etablissement.id) : certaines en ont changé, leur nom peut donc revenir deux fois. Retournez 'universite', 'academie', 'salaire_moyen', 'moyenne_academie'.", "en": "Find universities whose average median net salary (30 months, all disciplines, excluding domain totals) is above the average of their academy. Round the average salary of each university to an integer, then the average of these salaries by academy. A university is identified by its code (etablissement.id): some of them changed it, so their name may appear twice. Return 'universite', 'academie', 'salaire_moyen', 'moyenne_academie'."},
         "expected_columns": ["universite", "academie", "salaire_moyen", "moyenne_academie"],
         "expected_row_count": None,
-        "hints": {"fr": ["Une première CTE calcule le salaire moyen de chaque université", "Une seconde calcule la moyenne de ces salaires par académie", "Comparez ensuite le salaire de chaque université à la moyenne de son académie", "Certaines lignes sont le total d'autres lignes : écartez-les avec est_total = 0"], "en": ["A first CTE calculates the average salary of each university", "A second one calculates the average of these salaries by academy", "Then compare the salary of each university to the average of its academy", "Some rows are the total of other rows: leave them out with est_total = 0"]},
+        "hints": {"fr": ["Une première CTE calcule le salaire moyen de chaque université", "Regroupez par e.id et non par e.nom : cinq noms ont deux codes", "Une seconde calcule la moyenne de ces salaires par académie", "Comparez ensuite le salaire de chaque université à la moyenne de son académie", "Certaines lignes sont le total d'autres lignes : écartez-les avec est_total = 0"], "en": ["A first CTE calculates the average salary of each university", "Group by e.id, not by e.nom: five names have two codes", "A second one calculates the average of these salaries by academy", "Then compare the salary of each university to the average of its academy", "Some rows are the total of other rows: leave them out with est_total = 0"]},
         "optimal_query": "WITH etab_avg AS (SELECT s.id_etablissement, e.nom AS universite, a.nom AS academie, a.id AS id_academie, ROUND(AVG(s.salaire_net_median)) AS salaire_moyen FROM statistique s JOIN etablissement e ON s.id_etablissement = e.id JOIN academie a ON e.id_academie = a.id JOIN enquete q ON s.id_enquete = q.id WHERE q.situation = '30 mois après le diplôme' AND s.salaire_net_median IS NOT NULL AND s.est_total = 0 GROUP BY s.id_etablissement, e.nom, a.nom, a.id), acad_avg AS (SELECT id_academie, ROUND(AVG(salaire_moyen)) AS moyenne_academie FROM etab_avg GROUP BY id_academie) SELECT ea.universite, ea.academie, ea.salaire_moyen, aa.moyenne_academie FROM etab_avg ea JOIN acad_avg aa ON ea.id_academie = aa.id_academie WHERE ea.salaire_moyen > aa.moyenne_academie ORDER BY ea.salaire_moyen DESC",
+        "by_name": ("GROUP BY s.id_etablissement, e.nom,", "GROUP BY e.nom,"),
         "optimal_score": 75,
         "explanation": {"fr": "Deux CTEs chaînées : une pour le salaire moyen par établissement, une pour la moyenne par académie.", "en": "Two chained CTEs: one for the average salary by establishment, one for the average per academy."},
     },
@@ -347,7 +359,7 @@ CHALLENGES = [
         "id": 16,
         "level": 2,
         "title": {"fr": "Salaire par domaine (graphique)", "en": "Salary by domain (chart)"},
-        "question": {"fr": "Créez un résultat visualisable : le salaire net médian moyen par domaine de formation (30 mois, hors totaux de domaine). Retournez 'domaine' et 'salaire_moyen' (arrondi), trié du plus élevé au plus bas.", "en": "Create a visualizable result: the average median net salary by training domain (30 months, excluding domain totals). Return 'domaine' and 'salaire_moyen' (rounded), sorted highest to lowest."},
+        "question": {"fr": "Créez un résultat visualisable : le salaire net médian moyen par domaine de formation (30 mois, hors totaux de domaine). Retournez 'domaine' et 'salaire_moyen' (arrondi à l'entier), trié du plus élevé au plus bas.", "en": "Create a visualizable result: the average median net salary by training domain (30 months, excluding domain totals). Return 'domaine' and 'salaire_moyen' (rounded to integer), sorted highest to lowest."},
         "expected_columns": ["domaine", "salaire_moyen"],
         "expected_row_count": 5,
         "hints": {"fr": ["Joignez statistique -> discipline -> domaine et enquete", "Filtrez sur situation = '30 mois après le diplôme'", "GROUP BY domaine, ORDER BY salaire_moyen DESC", "Certaines lignes sont le total d'autres lignes : écartez-les avec est_total = 0"], "en": ["Join statistique -> discipline -> domaine and enquete", "Filter on situation = '30 mois après le diplôme'", "GROUP BY domain, ORDER BY salaire_moyen DESC", "Some rows are the total of other rows: leave them out with est_total = 0"]},
@@ -377,7 +389,7 @@ CHALLENGES = [
         "id": 18,
         "level": 2,
         "title": {"fr": "Top 10 universités 2020 (graphique)", "en": "Top 10 universities 2020 (chart)"},
-        "question": {"fr": "Classement visuel : les 10 universités avec le meilleur salaire net médian moyen en 2020 (30 mois, toutes disciplines, hors totaux de domaine). Retournez 'universite' et 'salaire' (arrondi), trié par salaire décroissant.", "en": "Visual ranking: the 10 universities with the best average median net salary in 2020 (30 months, all disciplines, excluding domain totals). Return 'universite' and 'salaire' (rounded), sorted by descending salary."},
+        "question": {"fr": "Classement visuel : les 10 universités avec le meilleur salaire net médian moyen en 2020 (30 mois, toutes disciplines, hors totaux de domaine). Retournez 'universite' et 'salaire' (arrondi à l'entier), trié par salaire décroissant.", "en": "Visual ranking: the 10 universities with the best average median net salary in 2020 (30 months, all disciplines, excluding domain totals). Return 'universite' and 'salaire' (rounded to integer), sorted by descending salary."},
         "expected_columns": ["universite", "salaire"],
         "expected_row_count": 10,
         "hints": {"fr": ["Joignez statistique, etablissement et enquete", "Filtrez annee='2020', situation='30 mois...'", "GROUP BY universite avec AVG, ORDER BY DESC LIMIT 10", "Certaines lignes sont le total d'autres lignes : écartez-les avec est_total = 0"], "en": ["Join statistique, etablissement and enquete", "Filter annee='2020', situation='30 mois...'", "GROUP BY university with AVG, ORDER BY DESC LIMIT 10", "Some rows are the total of other rows: leave them out with est_total = 0"]},
@@ -565,57 +577,11 @@ def get_solution(challenge_id: int, lang: str = "fr"):
     }
 
 
-def same_values(rows) -> list:
-    """Comparable rows: the last digits of an average depend on how it was computed."""
-    return [tuple(round(v, 6) if isinstance(v, float) else v for v in row) for row in rows]
-
-
-def is_correct(challenge: dict, user_rows: list, query) -> bool:
-    """
-    Same rows as the solution, or as another accepted answer. An empty answer never is.
-    The order only counts on the column the question asks to sort by ("sorted_by").
-    "ties": rows of equal merit are interchangeable. The "fixed" columns must match the solution,
-    and the other ones come from the rows listed by "query", each used once.
-    """
-    user = same_values(user_rows)
-    ties, sorted_by = challenge.get("ties"), challenge.get("sorted_by")
-
-    def pick(rows, columns):
-        return Counter(tuple(row[c] for c in columns) for row in rows)
-
-    for solution in [challenge["optimal_query"], *challenge.get("also_accepted", [])]:
-        expected = same_values(query(solution))
-        if not user or len(user) != len(expected) or len(user[0]) != len(expected[0]):
-            continue
-        if sorted_by is not None and [r[sorted_by] for r in user] != [r[sorted_by] for r in expected]:
-            continue
-        if Counter(user) == Counter(expected):
-            return True
-        if ties and pick(user, ties["fixed"]) == pick(expected, ties["fixed"]) \
-                and pick(user, ties["columns"]) <= Counter(same_values(query(ties["query"]))):
-            return True
-    return False
-
-
-def counts_totals_twice(challenge: dict, user_rows: list, query) -> bool:
-    """The answer is the one the solution gives when it keeps the domain totals along with their details."""
-    def with_totals(sql):
-        return sql.replace(NO_TOTALS, "")
-
-    if NO_TOTALS not in challenge["optimal_query"]:
-        return False
-    mixed = {**challenge, "optimal_query": with_totals(challenge["optimal_query"]),
-             "also_accepted": [with_totals(sql) for sql in challenge.get("also_accepted", [])]}
-    if "ties" in challenge:
-        mixed["ties"] = {**challenge["ties"], "query": with_totals(challenge["ties"]["query"])}
-    return is_correct(mixed, user_rows, query)
-
-
 @router.post("/challenges/{challenge_id}/submit")
 def submit_challenge(challenge_id: int, submission: SqlQuery, lang: str = "fr", db: Session = Depends(get_db)):
     """
     Soumet une solution à un défi SQL.
-    Compare le résultat à la requête optimale et calcule les scores.
+    Une bonne réponse reçoit les scores, une réponse refusée reçoit la raison ("message") et aucun score.
     """
     challenge = next((c for c in CHALLENGES if c["id"] == challenge_id), None)
     if not challenge:
@@ -624,6 +590,7 @@ def submit_challenge(challenge_id: int, submission: SqlQuery, lang: str = "fr", 
     user_sql = without_explain(clean(submission.sql, lang))
     user_result = run(user_sql, lang, max_rows=5000, plan=True)
 
+    @cache
     def query(sql):
         return [tuple(row) for row in db.execute(text(sql))]
 
@@ -634,17 +601,13 @@ def submit_challenge(challenge_id: int, submission: SqlQuery, lang: str = "fr", 
     correct = not user_result["truncated"] and is_correct(challenge, user_result["rows"], query)
 
     message = None
-    if not correct and not user_result["truncated"] and counts_totals_twice(challenge, user_result["rows"], query):
-        message = (
-            "Votre résultat mêle les totaux de domaine et leurs détails : les mêmes diplômés y comptent deux fois. "
-            "Écartez les totaux avec est_total = 0." if lang == "fr" else
-            "Your result mixes the domain totals with their details: the same graduates count twice. "
-            "Leave the totals out with est_total = 0."
-        )
-
-    user_scoring = compute_complexity_score(user_sql, user_result["plan"], lang)
-    opt_plan = db.execute(text(f"EXPLAIN QUERY PLAN {challenge['optimal_query']}")).mappings().all()
-    opt_scoring = compute_complexity_score(challenge["optimal_query"], opt_plan, lang)
+    user_scoring = opt_scoring = {"score": None, "grade": None, "feedback": []}
+    if correct:
+        opt_plan = db.execute(text(f"EXPLAIN QUERY PLAN {challenge['optimal_query']}")).mappings().all()
+        user_scoring = compute_complexity_score(user_sql, user_result["plan"], lang)
+        opt_scoring = compute_complexity_score(challenge["optimal_query"], opt_plan, lang)
+    else:
+        message = why_refused(challenge, user_result["columns"], user_result["rows"], user_result["truncated"], query, lang)
 
     def as_objects(columns, rows):
         return [dict(zip(columns, row)) for row in rows[:20]]
@@ -653,7 +616,7 @@ def submit_challenge(challenge_id: int, submission: SqlQuery, lang: str = "fr", 
         "correct": correct,
         "message": message,
         "user_row_count": len(user_result["rows"]),
-        "expected_row_count": len(opt_rows),
+        "expected_row_count": len(user_result["rows"]) if correct else len(opt_rows),  # some accept several counts
         "user_rows": as_objects(user_result["columns"], user_result["rows"]),
         "expected_rows": as_objects(challenge["expected_columns"], opt_rows),
         "user_score": user_scoring["score"],

@@ -6,7 +6,10 @@ export default createMiddleware({
 
     // Used when no locale matches
     defaultLocale: 'fr',
-    localePrefix: 'always'
+    localePrefix: 'always',
+
+    // Each page writes its own hreflang links, with the public address: see lib/pageMetadata.js
+    alternateLinks: false
 });
 
 export const config = {

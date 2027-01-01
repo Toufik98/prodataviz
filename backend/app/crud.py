@@ -22,7 +22,8 @@ SITUATIONS = ("18 mois après le diplôme", "30 mois après le diplôme")
 SITUATION_PAR_DEFAUT = SITUATIONS[1]
 SOURCE = ("Ministère chargé de l'enseignement supérieur, MESR-SIES, enquête nationale d'insertion professionnelle "
           "des diplômés de Master, "
-          "https://data.enseignementsup-recherche.gouv.fr/explore/dataset/fr-esr-insertion_professionnelle-master/")
+          "https://data.enseignementsup-recherche.gouv.fr/explore/dataset/fr-esr-insertion_professionnelle-master/, "
+          "mise à jour du 30 octobre 2023, Licence Ouverte v2.0 (Etalab)")
 
 # Indicators compared between universities, then the others the evolution accepts.
 COMPARES = ("taux_insertion", "salaire_net_median", "emplois_cadre", "emplois_stables",
@@ -332,7 +333,8 @@ def get_classement(
     Published values from the highest to the lowest, for one situation.
 
     Rows with a remark or under 30 respondents are left out; the first ones are counted. Without a year,
-    every year is ranked.
+    every year is ranked. Equal values share a rank; "ex_aequo_masques" counts the rows that equal the last
+    one shown and that the limit leaves out.
     """
     situation = situation or SITUATION_PAR_DEFAUT
     colonne = COLONNES[indicateur]
@@ -347,6 +349,8 @@ def get_classement(
     results = query.order_by(
         colonne.desc(), Statistique.nombre_reponses.desc(), Etablissement.nom, Statistique.id,
     ).limit(limit).all()
+    valeurs = [r[2] for r in results]
+    ex_aequo = query.filter(colonne == valeurs[-1]).count() - valeurs.count(valeurs[-1]) if valeurs else 0
     national = annee and discipline and get_national(db, [indicateur], annee, situation, discipline)
     return {
         "perimetre": {"annee": annee or None, "situation": situation, "diplome": diplome or None,
@@ -356,20 +360,22 @@ def get_classement(
         if national else None,
         "total": total,
         "fragiles_exclues": sum(exclues.values()),
+        "ex_aequo_masques": ex_aequo,
         "data": [
             {
-                "rang": i, "etablissement": r[0], "discipline": r[1], "valeur": r[2],
+                "rang": valeurs.index(r[2]) + 1, "etablissement": r[0], "discipline": r[1], "valeur": r[2],
                 "annee": r[3], "situation": r[4], "id_etablissement": r[5], "code_discipline": r[6],
                 "nombre_reponses": r[7], "remarque": r[8], "est_total": r[9],
             }
-            for i, r in enumerate(results, 1)
+            for r in results
         ],
     }
 
 
 def get_top(db: Session, indicateur: str, **filtres):
-    """Former shape of the rankings: a list, with the value under the name of the indicator."""
-    return [{**r, indicateur: r["valeur"]} for r in get_classement(db, indicateur, **filtres)["data"]]
+    """Former shape of the rankings: a list numbered from 1, with the value under the name of the indicator."""
+    rows = get_classement(db, indicateur, **filtres)["data"]
+    return [{**r, "rang": i, indicateur: r["valeur"]} for i, r in enumerate(rows, 1)]
 
 
 def get_evolution(

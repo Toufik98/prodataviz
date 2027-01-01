@@ -10,8 +10,10 @@ import { LoadError, Loading, useErrorText } from '@/components/Status';
 import { apiPost } from '@/lib/api';
 import { COLORS, GRID, LEGEND, TOOLTIP } from '@/lib/charts';
 import { useProgress } from '@/lib/progress';
+import { useDraft } from '@/lib/useDraft';
 import { useApi } from '@/lib/useApi';
 import { useQueryState } from '@/lib/useQueryState';
+import { useRuns } from '@/lib/useRuns';
 
 /* Chart component for visualization challenges */
 function ResultChart({ vizType, vizConfig, rows }) {
@@ -151,26 +153,22 @@ function Solution({ id, locale }) {
 function Challenge({ detail, locale, onSolved }) {
     const t = useTranslations('Defis');
     const errorText = useErrorText();
-    const [sql, setSql] = useState(t('comment_default'));
+    const draft = useDraft(`defi-${detail.id}`, t('comment_default'));
     const [result, setResult] = useState(null);
     const [error, setError] = useState(null);
-    const [loading, setLoading] = useState(false);
     const [showHints, setShowHints] = useState(0);
 
-    const submit = async (query = sql) => {
-        if (loading) return;
-        setLoading(true);
+    const [loading, submit] = useRuns(async (query) => {
         setError(null);
+        setResult(null);
         try {
             const res = await apiPost(`/api/sql/challenges/${detail.id}/submit?lang=${locale}`, { sql: query });
             setResult(res);
             if (res.correct) onSolved(res.user_score);
         } catch (e) {
-            setResult(null);
             setError(errorText(e));
         }
-        setLoading(false);
-    };
+    });
 
     return (
         <>
@@ -214,12 +212,12 @@ function Challenge({ detail, locale, onSolved }) {
             {/* Editor */}
             <div className="editor-box">
                 <div className="editor-toolbar">
-                    <button type="button" className="btn btn-primary btn-sm" onClick={() => submit()} disabled={loading}>
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => submit(draft.text.current)} aria-disabled={loading}>
                         {loading ? <Loader2 size={16} className="animate-spin" /> : <Play size={16} />}
                         {loading ? t('btn_submitting') : t('btn_submit')}
                     </button>
                 </div>
-                <SqlEditor height="250px" value={sql} onChange={setSql} onRun={submit} />
+                <SqlEditor height="250px" initial={draft.initial} onChange={draft.save} onRun={submit} />
             </div>
 
             {error && (
@@ -227,6 +225,9 @@ function Challenge({ detail, locale, onSolved }) {
                     <p style={{ color: 'var(--danger)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}><XCircle size={16} /> {error}</p>
                 </div>
             )}
+
+            {/* Always there: a region that arrives with its text is not read. A refusal is an alert. */}
+            <p className="sr-only" role="status" data-verdict>{result?.correct && t('announce_correct', { score: result.user_score })}</p>
 
             {/* Result */}
             {result && (
@@ -249,48 +250,53 @@ function Challenge({ detail, locale, onSolved }) {
                         </div>
                         {result.message && <p role="alert" style={{ marginBottom: 16, lineHeight: 1.6 }}>{result.message}</p>}
 
-                        {/* Score comparison */}
-                        <div className="score-comparison">
-                            <div className="score-box">
-                                <div className="score-box-title">{t('score_yours')}</div>
-                                <div className={`grade-badge grade-${result.user_grade}`} style={{ margin: '12px auto', width: 64, height: 64, fontSize: '2rem' }}>
-                                    {result.user_grade}
+                        {/* A wrong answer has no score: how fast it is does not matter. */}
+                        {result.correct && (
+                            <>
+                            {/* Score comparison */}
+                            <div className="score-comparison">
+                                <div className="score-box">
+                                    <div className="score-box-title">{t('score_yours')}</div>
+                                    <div className={`grade-badge grade-${result.user_grade}`} style={{ margin: '12px auto', width: 64, height: 64, fontSize: '2rem' }}>
+                                        {result.user_grade}
+                                    </div>
+                                    <div className="score-display" style={{ justifyContent: 'center' }}>
+                                        <span className="score-value" style={{ color: gradeColor(result.user_grade), fontSize: '2rem' }}>{result.user_score}</span>
+                                        <span className="score-max">/100</span>
+                                    </div>
+                                    <div style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginTop: 8, fontWeight: 500 }}>
+                                        {result.user_time_ms} ms
+                                    </div>
                                 </div>
-                                <div className="score-display" style={{ justifyContent: 'center' }}>
-                                    <span className="score-value" style={{ color: gradeColor(result.user_grade), fontSize: '2rem' }}>{result.user_score}</span>
-                                    <span className="score-max">/100</span>
-                                </div>
-                                <div style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginTop: 8, fontWeight: 500 }}>
-                                    {result.user_time_ms} ms
+
+                                <div className="score-box">
+                                    <div className="score-box-title">{t('score_optimal')}</div>
+                                    <div className={`grade-badge grade-${result.optimal_grade}`} style={{ margin: '12px auto', width: 64, height: 64, fontSize: '2rem' }}>
+                                        {result.optimal_grade}
+                                    </div>
+                                    <div className="score-display" style={{ justifyContent: 'center' }}>
+                                        <span className="score-value" style={{ color: gradeColor(result.optimal_grade), fontSize: '2rem' }}>{result.optimal_score}</span>
+                                        <span className="score-max">/100</span>
+                                    </div>
+                                    <div style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginTop: 8, fontWeight: 500 }}>
+                                        {result.optimal_time_ms} ms
+                                    </div>
                                 </div>
                             </div>
 
-                            <div className="score-box">
-                                <div className="score-box-title">{t('score_optimal')}</div>
-                                <div className={`grade-badge grade-${result.optimal_grade}`} style={{ margin: '12px auto', width: 64, height: 64, fontSize: '2rem' }}>
-                                    {result.optimal_grade}
-                                </div>
-                                <div className="score-display" style={{ justifyContent: 'center' }}>
-                                    <span className="score-value" style={{ color: gradeColor(result.optimal_grade), fontSize: '2rem' }}>{result.optimal_score}</span>
-                                    <span className="score-max">/100</span>
-                                </div>
-                                <div style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginTop: 8, fontWeight: 500 }}>
-                                    {result.optimal_time_ms} ms
-                                </div>
+                            {/* Feedback */}
+                            <div style={{ marginTop: 24 }}>
+                                <h4 style={{ fontSize: '0.95rem', color: 'var(--text-secondary)', marginBottom: 12, textTransform: 'uppercase', letterSpacing: '1px' }}>
+                                    {t('feedback_title')}
+                                </h4>
+                                <ul className="feedback-list" style={{ listStyle: 'none', padding: 0 }}>
+                                    {result.user_feedback.map((f, i) => (
+                                        <li key={i} className="feedback-item">{f}</li>
+                                    ))}
+                                </ul>
                             </div>
-                        </div>
-
-                        {/* Feedback */}
-                        <div style={{ marginTop: 24 }}>
-                            <h4 style={{ fontSize: '0.95rem', color: 'var(--text-secondary)', marginBottom: 12, textTransform: 'uppercase', letterSpacing: '1px' }}>
-                                {t('feedback_title')}
-                            </h4>
-                            <ul className="feedback-list" style={{ listStyle: 'none', padding: 0 }}>
-                                {result.user_feedback.map((f, i) => (
-                                    <li key={i} className="feedback-item">{f}</li>
-                                ))}
-                            </ul>
-                        </div>
+                            </>
+                        )}
                     </div>
 
                     {/* Visualization chart for viz challenges */}
