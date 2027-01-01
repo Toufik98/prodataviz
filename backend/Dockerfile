@@ -4,9 +4,9 @@ FROM python:3.12-slim AS builder
 
 WORKDIR /app
 
-COPY backend/pyproject.toml ./
-RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir .
+# Locked versions. The first lines of the file give the command that renews it.
+COPY backend/requirements.txt ./
+RUN pip install --no-cache-dir --require-hashes -r requirements.txt
 
 COPY backend/app/ ./app/
 COPY backend/scripts/ ./scripts/
