@@ -192,6 +192,44 @@ def test_a_product_is_blamed_once(api):
     assert len([f for f in r["feedback"] if "JOIN" in f]) == 1 and r["score"] == 70, r["feedback"]
 
 
+@pytest.mark.parametrize("sql, score", [
+    ("SELECT d.nom, taux_insertion FROM statistique s JOIN discipline d ON code_discipline = d.code LIMIT 5", 75),
+    ("SELECT d.nom, taux_insertion FROM statistique s JOIN discipline d ON d.code == code_discipline LIMIT 5", 75),
+    ("SELECT nom, taux_insertion FROM statistique s JOIN discipline ON code_discipline = code LIMIT 5", 75),
+    ("SELECT a.nom FROM etablissement e JOIN academie a ON id_academie = a.id", 100),
+])
+def test_a_join_without_prefixes_is_not_a_product(api, sql, score):
+    r = explain(api, sql)
+    assert r["score"] == score and not [f for f in r["feedback"] if "condition du JOIN" in f], r["feedback"]
+
+
+@pytest.mark.parametrize("sql, score", [
+    # A column alone, or compared with something else than a column of another table, links nothing.
+    ("SELECT * FROM statistique s CROSS JOIN enquete q WHERE q.id = 3", 20),
+    ("SELECT taux_insertion FROM statistique s CROSS JOIN enquete q WHERE q.id = 3", 60),
+    ("SELECT nom, taux_insertion FROM domaine o CROSS JOIN statistique s WHERE code_discipline = 'disc16'", 60),
+    ("SELECT COUNT(*) FROM statistique s CROSS JOIN enquete q WHERE q.id = 3 AND emplois_cadre = emplois_stables", 45),
+    ("SELECT COUNT(*) FROM statistique s CROSS JOIN enquete q WHERE q.id = 3 AND est_total = TRUE", 45),
+    ("SELECT taux_insertion x FROM statistique s CROSS JOIN enquete q WHERE q.id = 3 AND taux_insertion = x", 60),
+    ("SELECT COUNT(*) FROM domaine o NATURAL CROSS JOIN statistique s WHERE s.id = 3", 70),
+])
+def test_a_product_without_prefixes_is_still_blamed(api, sql, score):
+    r = explain(api, sql)
+    assert r["score"] == score and len([f for f in r["feedback"] if "condition du JOIN" in f]) == 1, r["feedback"]
+
+
+@pytest.mark.parametrize("repeated", [",*", "a=b ", "id=", "a", " ", "USING(", "USING (a,", "SELECT *", '"a', "a.", "(", " UNION ALL SELECT 1 FROM domaine a, academie b"])
+def test_the_longest_query_is_read_at_once(repeated):
+    sql = ("SELECT 1 FROM statistique s, enquete q WHERE " + repeated * sandbox.MAX_SQL)[:sandbox.MAX_SQL]
+    plan = [{"parent": n // 2, "detail": detail} for n, detail in enumerate(["SCAN s", "SEARCH q USING COVERING INDEX i"] * 300)]
+    times = []
+    for _ in range(3):  # the best of three: the machine may be busy
+        start = time.perf_counter()
+        sql_lab.read_plan(sql, plan, "fr")
+        times.append(time.perf_counter() - start)
+    assert min(times) < 0.05
+
+
 def test_the_work_of_a_query_is_counted_not_timed():
     sql = "SELECT COUNT(*) FROM statistique WHERE pct_femmes > 50"
     first, second = (sandbox.run(sql, "fr")["steps"] for _ in range(2))

@@ -32,6 +32,7 @@ router = APIRouter(prefix="/api/sql", tags=["SQL Lab"])
 
 LARGE_TABLE = "statistique"  # 19,242 rows. The others have 361 at most: reading or sorting them whole costs nothing.
 TABLES = {LARGE_TABLE, "academie", "etablissement", "domaine", "discipline", "enquete", "donnees_nationales"}
+COLUMNS = {name: set(Base.metadata.tables[name].columns.keys()) for name in TABLES}
 
 # A right answer, by how many times more SQLite instructions it takes than the reference query. Measured on 83 right
 # answers: the same idea written otherwise takes up to 2.5 times more. The others come in groups, and the limits are
@@ -56,17 +57,39 @@ def read_plan(sql: str, plan: list, lang: str) -> list:
     def say(kind, points, fr, en):
         found.append((kind, points, fr if lang == "fr" else en))
 
+    # The text is read once, whatever the plan: a query may have 10,000 characters and hundreds of steps.
+    lower = sql.lower()
+    aliases = {}
+    for name, alias in re.findall(r"(?:\b(?:from|join)|,)\s*(?=(?:main\.)?(\w+)\s+(?:as\s+)?(\w+))", lower):
+        aliases.setdefault(alias, name)
+    prefixes = set(re.findall(r"\b(\w+)\.", lower))
+    words = set(re.findall(r"(?<![.\w])\w+", re.sub(r"\bas\s+\w+", "", lower)))  # written without a table
+    starred = set()  # what follows a SELECT *
+    for part in re.split(r"[()]", lower):
+        if star := re.search(r"(?:\bselect|\bdistinct|,)\s*\*", part):
+            starred.update(re.findall(r"\w+", part[star.end():]))
+    equals = re.findall(r"(?<![\w.])((?:\w+\.)?[a-z_]\w*)\s*==?\s*(?=((?:\w+\.)?[a-z_]\w*)\b(?!\s*\())", lower)
+    using = set(re.findall(r"\w+", " ".join(re.findall(r"\busing\s*\(([\w\s,]*)", lower))))
+
     def table(name):
         """The table behind a name of the plan, which may be an alias. None for a subquery or a WITH."""
-        alias = re.search(rf"(?:\b(?:FROM|JOIN)|,)\s*(?:main\.)?(\w+)\s+(?:AS\s+)?{re.escape(name)}\b", sql, re.IGNORECASE)
-        name = (alias.group(1) if alias else name).lower()
+        name = aliases.get(name.lower(), name.lower())
         return name if name in TABLES else None
 
     def unused(name):
         """Nothing in the query names this table, nor one of its columns: no condition can link it to the others."""
-        columns = "|".join(Base.metadata.tables[table(name)].columns.keys())
-        named = rf"\b{name}\.|(?<![.\w])(?:{columns})\b|\bNATURAL\b|(?:\bSELECT|\bDISTINCT|,)\s*\*[^()]*\b{table(name)}\b"
-        return not re.search(named, re.sub(r"\bAS\s+\w+", "", sql, flags=re.IGNORECASE), re.IGNORECASE)
+        return not (name.lower() in prefixes or COLUMNS[table(name)] & words or "natural" in words or table(name) in starred)
+
+    @cache
+    def linked(name):
+        """
+        One of its columns, written without the table, equals a column of another one. The names decide: a column that a
+        subquery renames is not recognized, and the same name in a subquery (id, nom) passes for the one of this table.
+        """
+        own = COLUMNS[name]
+        others = set().union(*COLUMNS.values()) - own
+        return bool(own & using) or any(one in own and ("." in other or other in others)
+                                        for pair in equals for one, other in (pair, pair[::-1]))
 
     # The tables read one inside the other, and how many of them are read whole, by the step they belong to.
     loops, whole = {}, Counter()
@@ -82,8 +105,8 @@ def read_plan(sql: str, plan: list, lang: str) -> list:
         if scan and table(scan.group(1)):
             name, around = scan.group(1), loops[step["parent"]]
             # Read whole inside another loop. Or the outer loop, when no other is read whole, under an alias that no
-            # condition uses: in this base, the keys are all called id or code, so a join has to name their table.
-            alone = whole[step["parent"]] == 1 and name.lower() != table(name) and not re.search(rf"\b{name}\.", sql, re.IGNORECASE)
+            # condition uses, if none of its columns is linked without it.
+            alone = whole[step["parent"]] == 1 and name.lower() != table(name) and name.lower() not in prefixes and not linked(table(name))
             if len(around) > 1 and (name != around[0] or alone):
                 say("product", 30, f"❌ Chaque ligne est associée à toutes celles de `{table(name)}` → vérifiez la condition du JOIN",
                     f"❌ Each row is paired with every row of `{table(name)}` → check the JOIN condition")
