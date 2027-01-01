@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { checkAnswer } from '../lib/checkAnswer.mjs';
+import { RELOADED } from '../lib/reloaded.mjs';
 import { comparisonSeries, universityNames, wrapLabel } from '../lib/survey.mjs';
 
 const BASE = '/projects/prodataviz';
@@ -637,6 +638,42 @@ test.describe('a delivery while a page is open', () => {
             await challenge.click();
             await expect(page.locator('.monaco-editor').first()).toBeVisible({ timeout: 20000 });
             expect(await page.evaluate(() => window.monaco.editor.getEditors()[0].getValue())).toBe('SELECT 1 -- à finir');
+        });
+    }
+
+    // The script of the page is missing at the first load, and the page has already reloaded by itself.
+    const LOADER = /\/turbopack-[^/]*\.js$/;
+    for (const locale of ['fr', 'en']) for (const [what, late, held] of [
+        ['after the loader of the scripts came late', LOADER],
+        ['after the style sheet came late', /\.css$/],
+        ['while React still waits', LOADER, true],
+    ]) {
+        test(`the message of a missing file answers ${what}, in ${locale} @phone`, async ({ page, browser, baseURL }) => {
+            const gone = await scriptsOfChallenges(browser, baseURL);
+            await page.addInitScript(mark => window.sessionStorage.setItem(mark, '1'), RELOADED);
+            let missing = true, loaded = false;
+            page.on('load', () => { loaded = true; });
+            await page.route(url => gone.includes(url.pathname), r => {
+                if (!missing) return r.continue();
+                if (!held || !loaded) return r.fulfill({ status: 404, body: '' });
+                // The second try of the loader is never answered: React stops the clicks of the whole page.
+            });
+            await page.route(url => late.test(url.pathname), async r => { await new Promise(done => { setTimeout(done, 700); }); await r.continue(); });
+            await open(page, `${locale}/defis/`);
+
+            const reload = page.getByRole('button', { name: locale === 'fr' ? 'Recharger' : 'Reload' });
+            await expect(reload).toBeVisible({ timeout: 20000 });
+            const phone = page.viewportSize().width < 600;
+            if (!held && phone) {
+                await page.waitForTimeout(1500); // the loader tries twice, then React starts
+                await page.getByRole('button', { name: 'Menu' }).tap();
+                await expect(page.getByRole('link', { name: 'Explorer' })).toBeVisible();
+                await page.keyboard.press('Escape');
+            }
+            page.on('request', r => { if (r.isNavigationRequest()) missing = false; }); // only a reload brings the file back
+            await reload.focus();
+            if (phone) await reload.tap(); else await page.keyboard.press('Enter');
+            await expect(page.locator('main').getByRole('button', { name: locale === 'fr' ? /Lister les académies/ : /List.*academies/i })).toBeVisible({ timeout: 20000 });
         });
     }
 });
