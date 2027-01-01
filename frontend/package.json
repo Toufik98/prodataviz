@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "playwright test"
+    "test": "playwright test",
+    "preview": "node e2e/preview.mjs"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",

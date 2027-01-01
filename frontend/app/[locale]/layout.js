@@ -7,7 +7,7 @@ import '../globals.css';
 import Sidebar from '@/components/Sidebar';
 import SidebarNavItem from '@/components/SidebarNavItem';
 import LanguageSwitcher from '@/components/LanguageSwitcher';
-import { pageMetadata } from '@/lib/pageMetadata';
+import StructuredData from '@/components/StructuredData';
 
 import {
     LayoutDashboard,
@@ -21,7 +21,8 @@ import {
     TableProperties
 } from 'lucide-react';
 
-export const generateMetadata = pageMetadata('Dashboard');
+/** Each page says more. An address that leads nowhere keeps only this. */
+export const metadata = { title: 'ProDataViz' };
 
 export default async function LocaleLayout({ children, params }) {
     const { locale } = await params;
@@ -36,6 +37,7 @@ export default async function LocaleLayout({ children, params }) {
     return (
         <html lang={locale}>
             <body>
+                <StructuredData locale={locale} />
                 <NextIntlClientProvider messages={messages} locale={locale}>
                     <div className="app-layout">
                         <Sidebar
@@ -72,6 +74,7 @@ export default async function LocaleLayout({ children, params }) {
                         </Sidebar>
                         <main className="main-content">
                             {children}
+                            <p className="site-author">{t('author')} <a href="https://tferhat.com/me/">Toufik Ferhat</a>.</p>
                         </main>
                     </div>
                 </NextIntlClientProvider>

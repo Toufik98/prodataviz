@@ -1,5 +1,6 @@
 {
   "Nav": {
+    "author": "A project by",
     "visualisation": "Analytics",
     "dashboard": "Dashboard",
     "explorer": "Explorer",
@@ -301,5 +302,10 @@
     "out_of": "Top {shown} values out of {total}.",
     "ties": "{count, plural, one {# more row equals} other {# more rows equal}} the last one shown.",
     "empty": "No value to rank for this choice."
+  },
+  "Share": {
+    "preview_alt": "Median net salary in computer science, 30 months after graduation, 2010 to 2020: the published national value and the simple mean of universities.",
+    "dataset": "Employment survey of master's graduates",
+    "producer": "French ministry of higher education"
   }
 }
