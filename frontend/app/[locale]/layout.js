@@ -8,6 +8,7 @@ import '../globals.css';
 import Sidebar from '@/components/Sidebar';
 import SidebarNavItem from '@/components/SidebarNavItem';
 import LanguageSwitcher from '@/components/LanguageSwitcher';
+import MissingFile from '@/components/MissingFile';
 import StructuredData from '@/components/StructuredData';
 
 import {
@@ -37,6 +38,7 @@ export default async function LocaleLayout({ children, params }) {
 
     return (
         <html lang={locale}>
+            <head><MissingFile locale={locale} /></head>
             <body>
                 <StructuredData locale={locale} />
                 <NextIntlClientProvider messages={messages} locale={locale}>

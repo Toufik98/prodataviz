@@ -16,6 +16,7 @@ MAX_CELL = 100_000               # bytes
 MAX_RESULT = 1_000_000           # characters of JSON
 MAX_MEMORY = 160 * 1024 ** 2     # bytes: two queries and the API fit in the 512 MB of the container
 MAX_CPU = 3                      # seconds, in case the parent died before killing us
+STEPS = 100                      # SQLite instructions between two counts
 
 READ_PRAGMAS = {"table_info", "table_xinfo", "table_list", "index_list", "index_info", "index_xinfo", "foreign_key_list"}
 FILE_FUNCTIONS = {"load_extension", "readfile", "writefile", "edit", "fts3_tokenizer"}
@@ -63,6 +64,14 @@ def unique(names: list) -> list:
 
 
 def query(connection, sql: str, max_rows: int) -> dict:
+    """Runs a query. `steps`, its SQLite instructions, measures its work whatever the load of the machine."""
+    steps = 0
+
+    def count():
+        nonlocal steps
+        steps += STEPS
+
+    connection.set_progress_handler(count, STEPS)
     start = time.perf_counter()
     cursor = connection.execute(sql)
     columns = unique([d[0] for d in cursor.description or []])
@@ -75,7 +84,8 @@ def query(connection, sql: str, max_rows: int) -> dict:
             truncated = True
             break
         rows.append(row)
-    return {"columns": columns, "rows": rows, "truncated": truncated, "ms": round((time.perf_counter() - start) * 1000, 2)}
+    return {"columns": columns, "rows": rows, "truncated": truncated, "steps": steps,
+            "ms": round((time.perf_counter() - start) * 1000, 2)}
 
 
 def main() -> dict:

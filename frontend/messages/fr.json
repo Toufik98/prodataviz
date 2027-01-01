@@ -108,6 +108,7 @@
     "table": "Valeurs comparées"
   },
   "SqlLab": {
+    "reset": "Réinitialiser",
     "title": "Atelier SQL",
     "subtitle": "Éditeur de requêtes SQL avec analyse de complexité en temps réel",
     "schema_title": "Schéma",
@@ -128,6 +129,7 @@
     "editor_loading": "Chargement de l'éditeur…"
   },
   "Defis": {
+    "reset": "Réinitialiser",
     "title": "Défis SQL",
     "subtitle": "20 exercices progressifs pour maîtriser SQL — trouvez la requête la plus optimisée !",
     "progress": "Progression : {count}/{total} défis résolus",
@@ -158,7 +160,7 @@
     "comment_default": "-- Écrivez votre requête ici\nSELECT",
     "kept": "Gardée dans ce navigateur seulement.",
     "erase": "Effacer ma progression",
-    "erase_confirm": "Effacer tous les défis résolus de ce navigateur ?",
+    "erase_confirm": "Effacer les défis résolus de ce navigateur, et le texte de vos réponses dans cet onglet ?",
     "solved": "Résolu",
     "level": "Niveau {level} sur 3",
     "solution_title": "Requête de référence",
@@ -194,7 +196,7 @@
     "next_lesson": "Leçon suivante",
     "your_result": "Votre résultat",
     "erase": "Effacer ma progression",
-    "erase_confirm": "Effacer les leçons terminées de ce navigateur ?"
+    "erase_confirm": "Effacer les leçons terminées de ce navigateur, et le texte de vos réponses dans cet onglet ?"
   },
   "Schema": {
     "title": "Schéma de la base de données",
@@ -252,7 +254,8 @@
     "error_network": "Le serveur est injoignable.",
     "error_http": "Le serveur a renvoyé une erreur.",
     "page_error_title": "La page n'a pas pu s'afficher.",
-    "page_error": "Le site a peut-être été mis à jour. Vos défis résolus et le texte de vos requêtes sont gardés.",
+    "page_error": "Le site a peut-être été mis à jour.",
+    "page_error_kept": "Vos défis résolus et le texte de vos requêtes sont gardés.",
     "reload": "Recharger",
     "year": "Année",
     "situation": "Situation",

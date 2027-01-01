@@ -1,10 +1,13 @@
 """Visitors' SQL: what it may read, what it cannot do, and what it cannot use up."""
 import hashlib
+import sqlite3
 import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
+from app import sandbox
+from app.routers import sql_lab
 from conftest import DATABASE
 
 ENDLESS = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT COUNT(*) FROM n"
@@ -142,3 +145,92 @@ def test_messages_follow_the_language(api):
 def test_explain(api):
     r = api.post("/sql/explain", json={"sql": "EXPLAIN QUERY PLAN SELECT * FROM statistique WHERE code_discipline = 'disc16'"}).json()
     assert r["uses_index"] and r["plan"][0]["detail"].startswith("SEARCH")
+
+
+def explain(api, sql, lang="fr"):
+    return api.post("/sql/explain", params={"lang": lang}, json={"sql": sql}).json()
+
+
+def test_only_one_table_is_large():
+    with sqlite3.connect(f"file:{DATABASE}?mode=ro", uri=True) as base:
+        sizes = {t: base.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+                 for (t,) in base.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()}
+    assert [t for t, rows in sizes.items() if rows > 1000] == [sql_lab.LARGE_TABLE]
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT id, nom FROM academie ORDER BY nom",
+    "SELECT e.nom, a.nom FROM etablissement e JOIN academie a ON a.id = e.id_academie ORDER BY e.nom",
+    "WITH petites AS (SELECT id, nom FROM academie) SELECT nom FROM petites",
+    "SELECT MAX(salaire_net_median) FROM statistique",
+    "SELECT 'JOIN, SELECT * et LIMIT' AS t, nom FROM academie",
+    "SELECT a.nom, x.n FROM academie a CROSS JOIN (SELECT COUNT(*) n FROM etablissement) x",
+])
+def test_a_cheap_query_is_not_blamed(api, sql):
+    r = explain(api, sql)
+    assert (r["score"], r["grade"]) == (100, "A"), r["feedback"]
+
+
+@pytest.mark.parametrize("sql, text", [
+    ("SELECT s.id FROM statistique s WHERE s.pct_femmes > 50 LIMIT 5", "`statistique`"),  # the table, not its alias
+    ("SELECT id FROM statistique WHERE code_discipline = 'disc16'", "LIMIT"),
+    ("SELECT a.nom FROM academie a JOIN domaine d", "JOIN"),
+    ("SELECT COUNT(*) FROM statistique s, academie a WHERE s.remarque IS NULL", "JOIN"),
+    ("SELECT e.nom, (SELECT AVG(taux_insertion) FROM statistique s WHERE s.id_etablissement = e.id) FROM etablissement e", "WITH"),
+    # Reading only an index is good, but does not pay for the rest.
+    ("SELECT s.salaire_net_median FROM statistique s", "LIMIT"),
+    ("SELECT nom FROM academie WHERE nom LIKE '%a'", "LIKE"),
+])
+def test_a_real_cost_is_named(api, sql, text):
+    for lang in "fr", "en":
+        r = explain(api, sql, lang)
+        assert r["score"] < 100 and [f for f in r["feedback"] if f[0] in "❌⚠" and text in f], r["feedback"]
+
+
+def test_a_product_is_blamed_once(api):
+    r = explain(api, "SELECT COUNT(*) FROM statistique s, academie a")
+    assert len([f for f in r["feedback"] if "JOIN" in f]) == 1 and r["score"] == 70, r["feedback"]
+
+
+@pytest.mark.parametrize("sql, score", [
+    ("SELECT d.nom, taux_insertion FROM statistique s JOIN discipline d ON code_discipline = d.code LIMIT 5", 75),
+    ("SELECT d.nom, taux_insertion FROM statistique s JOIN discipline d ON d.code == code_discipline LIMIT 5", 75),
+    ("SELECT nom, taux_insertion FROM statistique s JOIN discipline ON code_discipline = code LIMIT 5", 75),
+    ("SELECT a.nom FROM etablissement e JOIN academie a ON id_academie = a.id", 100),
+])
+def test_a_join_without_prefixes_is_not_a_product(api, sql, score):
+    r = explain(api, sql)
+    assert r["score"] == score and not [f for f in r["feedback"] if "condition du JOIN" in f], r["feedback"]
+
+
+@pytest.mark.parametrize("sql, score", [
+    # A column alone, or compared with something else than a column of another table, links nothing.
+    ("SELECT * FROM statistique s CROSS JOIN enquete q WHERE q.id = 3", 20),
+    ("SELECT taux_insertion FROM statistique s CROSS JOIN enquete q WHERE q.id = 3", 60),
+    ("SELECT nom, taux_insertion FROM domaine o CROSS JOIN statistique s WHERE code_discipline = 'disc16'", 60),
+    ("SELECT COUNT(*) FROM statistique s CROSS JOIN enquete q WHERE q.id = 3 AND emplois_cadre = emplois_stables", 45),
+    ("SELECT COUNT(*) FROM statistique s CROSS JOIN enquete q WHERE q.id = 3 AND est_total = TRUE", 45),
+    ("SELECT taux_insertion x FROM statistique s CROSS JOIN enquete q WHERE q.id = 3 AND taux_insertion = x", 60),
+    ("SELECT COUNT(*) FROM domaine o NATURAL CROSS JOIN statistique s WHERE s.id = 3", 70),
+])
+def test_a_product_without_prefixes_is_still_blamed(api, sql, score):
+    r = explain(api, sql)
+    assert r["score"] == score and len([f for f in r["feedback"] if "condition du JOIN" in f]) == 1, r["feedback"]
+
+
+@pytest.mark.parametrize("repeated", [",*", "a=b ", "id=", "a", " ", "USING(", "USING (a,", "SELECT *", '"a', "a.", "(", " UNION ALL SELECT 1 FROM domaine a, academie b"])
+def test_the_longest_query_is_read_at_once(repeated):
+    sql = ("SELECT 1 FROM statistique s, enquete q WHERE " + repeated * sandbox.MAX_SQL)[:sandbox.MAX_SQL]
+    plan = [{"parent": n // 2, "detail": detail} for n, detail in enumerate(["SCAN s", "SEARCH q USING COVERING INDEX i"] * 300)]
+    times = []
+    for _ in range(3):  # the best of three: the machine may be busy
+        start = time.perf_counter()
+        sql_lab.read_plan(sql, plan, "fr")
+        times.append(time.perf_counter() - start)
+    assert min(times) < 0.05
+
+
+def test_the_work_of_a_query_is_counted_not_timed():
+    sql = "SELECT COUNT(*) FROM statistique WHERE pct_femmes > 50"
+    first, second = (sandbox.run(sql, "fr")["steps"] for _ in range(2))
+    assert first == second == sandbox.steps_of(sql) > 19_242

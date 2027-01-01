@@ -3,15 +3,14 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, RotateCw } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import { RELOADED } from '@/lib/reloaded.mjs';
 import { Loading } from './Status';
 
-const MARK = 'prodataviz:reloaded';
-
-function canReload() {
+/** Without storage, nothing would stop a loop, and the work of the visitor is not kept. */
+function canStore() {
     try {
-        if (window.sessionStorage.getItem(MARK)) return false;
-        window.sessionStorage.setItem(`${MARK}?`, '1'); // without storage, nothing would stop a loop
-        window.sessionStorage.removeItem(`${MARK}?`);
+        window.sessionStorage.setItem(`${RELOADED}?`, '1');
+        window.sessionStorage.removeItem(`${RELOADED}?`);
         return true;
     } catch {
         return false;
@@ -25,18 +24,19 @@ function canReload() {
  */
 export default function PageError({ missingFile }) {
     const t = useTranslations('Common');
-    const [reloading] = useState(() => missingFile && canReload());
+    const [kept] = useState(canStore);
+    const [reloading] = useState(() => missingFile && kept && !window.sessionStorage.getItem(RELOADED));
 
     useEffect(() => {
         if (!reloading) return;
-        window.sessionStorage.setItem(MARK, '1');
+        window.sessionStorage.setItem(RELOADED, '1');
         window.location.reload();
     }, [reloading]);
 
     if (reloading) return <Loading />;
     return (
         <div className="card load-error" role="alert">
-            <p><AlertTriangle size={18} aria-hidden="true" /> <span><strong>{t('page_error_title')}</strong> {t('page_error')}</span></p>
+            <p><AlertTriangle size={18} aria-hidden="true" /> <span><strong>{t('page_error_title')}</strong> {t('page_error')} {kept && t('page_error_kept')}</span></p>
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.location.reload()}>
                 <RotateCw size={16} aria-hidden="true" /> {t('reload')}
             </button>

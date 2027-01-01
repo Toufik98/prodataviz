@@ -9,7 +9,7 @@ import { useDraft } from '@/lib/useDraft';
 import { useFormats } from '@/lib/useFormats';
 import { useRuns } from '@/lib/useRuns';
 import { useTranslations, useLocale } from 'next-intl';
-import { Database, ClipboardList, Table, Loader2, Play, Activity, AlertCircle, List, Zap, Clock, CheckCircle2, AlertTriangle, TrendingUp, ChevronDown, ChevronRight, Cpu } from 'lucide-react';
+import { Database, ClipboardList, Table, Loader2, Play, Activity, AlertCircle, List, Zap, Clock, CheckCircle2, AlertTriangle, TrendingUp, ChevronDown, ChevronRight, Cpu, RotateCcw } from 'lucide-react';
 
 export default function SqlLab() {
     const t = useTranslations('SqlLab');
@@ -37,21 +37,29 @@ LIMIT 10;`;
     const [expandedTables, setExpandedTables] = useState({});
     const [activeTab, setActiveTab] = useState('results');
 
-    const [loading, executeQuery] = useRuns(async (query) => {
+    const [loading, executeQuery, cancel] = useRuns(async (query, signal) => {
         setError(null);
         setResult(null);
         setExplain(null);
         try {
             // One after the other: the API runs few queries at once, all visitors included.
-            const res = await apiPost(`/api/sql/execute?lang=${locale}`, { sql: query });
-            const exp = await apiPost(`/api/sql/explain?lang=${locale}`, { sql: query });
+            const res = await apiPost(`/api/sql/execute?lang=${locale}`, { sql: query }, signal);
+            const exp = await apiPost(`/api/sql/explain?lang=${locale}`, { sql: query }, signal);
             setResult(res);
             setExplain(exp);
             setActiveTab('results');
         } catch (e) {
-            setError(errorText(e));
+            if (!signal.aborted) setError(errorText(e));
         }
     });
+
+    const reset = () => {
+        cancel();
+        draft.reset();
+        setError(null);
+        setResult(null);
+        setExplain(null);
+    };
 
     const toggleTable = (name) => {
         setExpandedTables(prev => ({ ...prev, [name]: !prev[name] }));
@@ -120,13 +128,16 @@ LIMIT 10;`;
                         <button className="btn btn-secondary btn-sm" style={{ display: 'flex', alignItems: 'center', gap: '6px' }} onClick={() => setActiveTab('explain')}>
                             <Activity size={16} /> {t('btn_explain')}
                         </button>
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={reset}>
+                            <RotateCcw size={16} aria-hidden="true" /> {t('reset')}
+                        </button>
                         <span style={{ marginLeft: 'auto', fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>
                             {t('shortcut_hint')}
                         </span>
                     </div>
 
                     <div className="editor-wrapper">
-                        <SqlEditor height="280px" initial={draft.initial} onChange={draft.save} onRun={executeQuery} />
+                        <SqlEditor key={draft.version} height="280px" initial={draft.initial} onChange={draft.save} onRun={executeQuery} />
                     </div>
 
                     {/* Results Area */}

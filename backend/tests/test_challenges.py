@@ -305,3 +305,97 @@ def test_shown_solution(api, challenge):
 
 def test_solution_of_an_unknown_challenge(api):
     assert api.get("/sql/challenges/99/solution").status_code == 404
+
+
+@pytest.mark.parametrize("challenge", CHALLENGES, ids=lambda c: str(c["id"]))
+def test_the_reference_query_has_the_best_grade(api, challenge):
+    """No answer can avoid what the question itself costs, so nothing blames the reference for it."""
+    r = submit(api, challenge["id"], challenge["optimal_query"])
+    assert (r["user_score"], r["user_grade"], r["optimal_score"], r["optimal_grade"]) == (100, "A", 100, "A")
+    assert not [f for f in r["user_feedback"] + r["optimal_feedback"] if f[0] in "❌⚠💡"]
+
+
+M30 = "'30 mois après le diplôme'"
+PRODUCT, AGAIN, WHOLE, BUILT, UNKNOWN = "condition du JOIN", "recalculée pour chaque ligne", "Lecture complète", "index temporaire", "ne montre pas la cause"
+LINKED = "FROM statistique s JOIN discipline d ON s.code_discipline = d.code JOIN domaine o ON d.code_domaine = o.code JOIN enquete q ON s.id_enquete = q.id"
+PAIRED = "SELECT DISTINCT a.id, a.nom FROM academie a {} ORDER BY a.nom"
+Y2020 = f"q.annee = '2020' AND q.situation = {M30} AND q.diplome = 'MASTER LMD'"
+CS_2020 = f"s.code_discipline = 'disc16' AND {Y2020}"
+
+# Right answers that make SQLite work far more than the reference: the best score they may have, and the cause to name.
+WASTEFUL = [
+    (1, PAIRED.format(", statistique s"), 25, PRODUCT),
+    (1, PAIRED.format("JOIN statistique s ON 1 = 1"), 25, PRODUCT),
+    (1, PAIRED.format("JOIN statistique s WHERE a.id <> ''"), 25, PRODUCT),
+    (2, "SELECT a.nom, COUNT(CASE WHEN e.id_academie = a.id THEN 1 END) FROM academie a, etablissement e GROUP BY a.id ORDER BY 2 DESC", 80, PRODUCT),
+    (7, f"SELECT o.nom, ROUND(AVG(s.salaire_net_median)) {LINKED}, etablissement zz WHERE q.annee = '2020' AND q.situation = {M30} AND s.est_total = 0 GROUP BY o.code ORDER BY 2 DESC", 45, PRODUCT),
+    (16, f"SELECT o.nom, ROUND(AVG(s.salaire_net_median)) {LINKED}, academie x WHERE q.situation = {M30} AND s.est_total = 0 GROUP BY o.code ORDER BY 2 DESC", 45, PRODUCT),
+    (17, f"SELECT q.annee, ROUND(AVG(s.taux_insertion), 1) FROM statistique s JOIN enquete q ON s.id_enquete = q.id CROSS JOIN etablissement a WHERE s.code_discipline = 'disc16' AND q.situation = {M30} GROUP BY q.annee ORDER BY q.annee", 45, PRODUCT),
+    (6, f"SELECT DISTINCT e.nom, (SELECT MAX(s.salaire_net_median) FROM statistique s JOIN etablissement e2 ON e2.id = s.id_etablissement JOIN enquete q ON q.id = s.id_enquete WHERE e2.nom = e.nom AND +s.code_discipline = 'disc16' AND q.situation = {M30}) m FROM etablissement e ORDER BY m DESC LIMIT 5", 25, AGAIN),
+    (11, f"SELECT (SELECT COUNT(*) + 1 FROM statistique s2 JOIN enquete q2 ON q2.id = s2.id_enquete WHERE +{CS_2020.replace('s.', 's2.').replace('q.', 'q2.')} AND +s2.salaire_net_median > s.salaire_net_median) rang, e.nom, s.salaire_net_median FROM statistique s JOIN etablissement e ON s.id_etablissement = e.id JOIN enquete q ON s.id_enquete = q.id WHERE {CS_2020} AND s.salaire_net_median IS NOT NULL ORDER BY rang", 65, AGAIN),
+    (15, f"SELECT o.nom, e.nom, d.nom, s.salaire_net_median {LINKED} JOIN etablissement e ON s.id_etablissement = e.id WHERE {Y2020} AND s.est_total = 0 AND s.salaire_net_median = (SELECT MAX(s2.salaire_net_median) FROM statistique s2 JOIN discipline d2 ON s2.code_discipline = d2.code JOIN enquete q2 ON s2.id_enquete = q2.id WHERE d2.code_domaine = o.code AND {Y2020.replace('q.', 'q2.')} AND s2.est_total = 0)", 45, AGAIN),
+    (3, "SELECT id, id_etablissement, nombre_reponses, taux_insertion FROM statistique WHERE +code_discipline = 'disc16' AND nombre_reponses > 50 ORDER BY +taux_insertion DESC", 80, WHOLE),
+    (5, "SELECT id, id_etablissement, code_discipline, taux_insertion FROM statistique WHERE +taux_insertion IS NOT NULL ORDER BY +taux_insertion DESC LIMIT 10", 65, WHOLE),
+    (7, f"SELECT o.nom, ROUND(AVG(s.salaire_net_median)) m FROM domaine o LEFT JOIN discipline d ON d.code_domaine = o.code LEFT JOIN statistique s ON s.code_discipline = d.code LEFT JOIN enquete q ON q.id = s.id_enquete WHERE q.annee = '2020' AND q.situation = {M30} AND s.est_total = 0 GROUP BY o.code ORDER BY m DESC", 45, BUILT),
+    (4, "SELECT MAX(+salaire_net_median) FROM statistique", 65, UNKNOWN),  # the plan is the one of the reference
+]
+
+
+@pytest.mark.parametrize("id_, sql, best, cause", WASTEFUL, ids=[f"{w[0]}-{n}" for n, w in enumerate(WASTEFUL)])
+def test_a_wasteful_answer_loses_points_and_learns_why(api, id_, sql, best, cause):
+    r = submit(api, id_, sql)
+    assert r["correct"], r["message"]
+    assert r["user_score"] <= best and r["optimal_score"] == 100, r["user_feedback"]
+    blame = [f for f in r["user_feedback"] if f[0] in "❌⚠"]
+    assert "instructions" in blame[0] and len(blame) == 2 and cause in blame[1], blame
+
+
+@pytest.mark.parametrize("id_, sql", [
+    (1, "SELECT * FROM academie ORDER BY nom"),
+    (2, "SELECT a.nom, COUNT(e.id) FROM academie a LEFT JOIN etablissement e ON e.id_academie = a.id CROSS JOIN (SELECT 1 x) GROUP BY a.id ORDER BY 2 DESC"),
+    (2, "SELECT nom, (SELECT COUNT(*) FROM etablissement e WHERE e.id_academie = a.id) n FROM academie a ORDER BY n DESC"),
+    (13, re.sub(r"\) SELECT .* FROM ranked", ") SELECT * FROM ranked", BY_ID[13]["optimal_query"])),
+    (14, f"SELECT u, a, m, ma FROM (SELECT e.nom u, a.nom a, ROUND(AVG(s.salaire_net_median)) m, ROUND(AVG(ROUND(AVG(s.salaire_net_median))) OVER (PARTITION BY a.id)) ma FROM statistique s JOIN etablissement e ON s.id_etablissement = e.id JOIN academie a ON e.id_academie = a.id JOIN enquete q ON s.id_enquete = q.id WHERE q.situation = {M30} AND s.est_total = 0 GROUP BY e.id) WHERE m > ma ORDER BY m DESC"),
+    (17, f"SELECT (SELECT annee FROM enquete q WHERE q.id = s.id_enquete) a, ROUND(AVG(s.taux_insertion), 1) FROM statistique s WHERE s.code_discipline = 'disc16' AND (SELECT situation FROM enquete q WHERE q.id = s.id_enquete) = {M30} GROUP BY 1 ORDER BY 1"),
+])
+def test_another_way_at_the_same_cost_keeps_the_best_grade(api, id_, sql):
+    r = submit(api, id_, sql)
+    assert r["correct"], r["message"]
+    assert (r["user_score"], r["user_grade"]) == (100, "A"), r["user_feedback"]
+    assert not [f for f in r["user_feedback"] if f[0] in "❌⚠💡"]
+
+
+@pytest.mark.parametrize("id_, sql, name", [
+    (2, "SELECT a.nom, COUNT(DISTINCT e.id) n FROM academie a JOIN etablissement e ON e.id_academie = a.id JOIN discipline GROUP BY a.id ORDER BY n DESC", "discipline"),
+    (2, "SELECT a.nom, COUNT(DISTINCT e.id) n FROM academie a JOIN etablissement e ON e.id_academie = a.id, domaine AS x GROUP BY a.id ORDER BY n DESC", "domaine"),
+    (1, PAIRED.format(", etablissement e"), "etablissement"),
+    (1, "SELECT DISTINCT a.id, a.nom FROM domaine CROSS JOIN academie a ORDER BY a.nom", "domaine"),  # the outer loop
+    (4, "SELECT MAX(salaire_net_median) FROM statistique, domaine", "domaine"),
+    (13, BY_ID[13]["optimal_query"].replace(" WHERE", " CROSS JOIN domaine WHERE", 1), "domaine"),
+], ids=str)
+def test_a_small_product_is_told_without_losing_points(api, id_, sql, name):
+    for lang, said in ("fr", f"Produit cartésien : rien ne relie `{name}`"), ("en", f"Cartesian product: nothing links `{name}`"):
+        r = submit(api, id_, sql, lang)
+        assert r["correct"] and r["user_score"] == 100, r["message"] or r["user_feedback"]
+        assert [said in f for f in r["user_feedback"] if f[0] in "❌⚠💡"] == [True], r["user_feedback"]
+
+
+@pytest.mark.parametrize("id_, sql", [
+    # The plan reads a table whole, or the query does not write its name before its columns: still a join.
+    (1, "SELECT DISTINCT a.id, a.nom FROM etablissement e JOIN academie a ON id_academie = a.id ORDER BY a.nom"),
+    (1, "WITH u AS (SELECT * FROM etablissement) SELECT DISTINCT a.id, a.nom FROM u JOIN academie a ON u.id_academie = a.id ORDER BY a.nom"),
+    (2, "SELECT a.nom, n FROM academie a LEFT JOIN (SELECT id_academie x, COUNT(*) n FROM etablissement GROUP BY 1) ON x = a.id ORDER BY n DESC"),  # SQLite indexes the subquery
+    (1, PAIRED.format("JOIN (SELECT id AS n, id_academie AS id FROM etablissement) USING (id)")),
+    (1, PAIRED.format("NATURAL JOIN (SELECT id_academie AS id FROM etablissement)")),
+    (1, "SELECT a.id, a.nom FROM academie a LEFT JOIN academie b ON b.nom < a.nom GROUP BY a.id ORDER BY COUNT(b.id)"),
+    (1, "SELECT a.id, a.nom FROM academie a WHERE EXISTS (SELECT 1 FROM etablissement) ORDER BY a.nom"),
+    *[(id_, re.sub(r"\bs\.(?=\w)", "", BY_ID[id_]["optimal_query"])) for id_ in (10, 16, 19)],
+], ids=str)
+def test_a_join_is_not_taken_for_a_product(api, id_, sql):
+    r = submit(api, id_, sql)
+    assert r["correct"] and r["user_score"] == 100, r["message"] or r["user_feedback"]
+    assert not [f for f in r["user_feedback"] if f[0] in "❌⚠💡"]
+
+
+def test_the_question_says_where_missing_rates_go():
+    assert "à la fin" in BY_ID[3]["question"]["fr"] and "last" in BY_ID[3]["question"]["en"]

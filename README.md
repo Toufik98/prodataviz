@@ -221,7 +221,7 @@ A full-featured SQL workbench:
 - **Monaco Editor** with SQL syntax highlighting
 - **Schema Browser** — click to explore all 7 tables and columns
 - **EXPLAIN Query Plan** — see SQLite execution plans
-- **Complexity Score** — real-time analysis of query efficiency
+- **Complexity Score** — in the challenges, the work of SQLite (number of instructions) next to that of the reference query; in the workshop, a reading of the execution plan
 - **Result Table** — up to 1,000 rows, with execution time
 - **Limits** — read-only, 2 seconds per query, 2 queries at once (`backend/app/sandbox.py`)
 

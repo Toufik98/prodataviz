@@ -7,7 +7,7 @@ import { useErrorText } from '@/components/Status';
 import { apiPost } from '@/lib/api';
 import { checkAnswer } from '@/lib/checkAnswer.mjs';
 import { useProgress } from '@/lib/progress';
-import { useDraft } from '@/lib/useDraft';
+import { eraseDrafts, useDraft } from '@/lib/useDraft';
 import { useRuns } from '@/lib/useRuns';
 import { useTranslations, useLocale } from 'next-intl';
 import {
@@ -351,7 +351,6 @@ function Practice({ lesson, lang, onSolved, onNext }) {
     const { prompt, hint, solution, startSql, limit, sortedBy } = lesson.practice;
 
     const draft = useDraft(`lecon-${lesson.id}`, startSql);
-    const [resets, setResets] = useState(0);
     const [result, setResult] = useState(null);
     const [error, setError] = useState(null);
     const [correct, setCorrect] = useState(null);
@@ -359,27 +358,27 @@ function Practice({ lesson, lang, onSolved, onNext }) {
     const [showHint, setShowHint] = useState(false);
     const [showSolution, setShowSolution] = useState(false);
 
-    const [loading, run] = useRuns(async (query) => {
+    const [loading, run, cancel] = useRuns(async (query, signal) => {
         setError(null);
         setResult(null);
         setCorrect(null);
         try {
             // One after the other: the API runs few queries at once, all visitors included.
-            const answer = await apiPost(`/api/sql/execute?lang=${lang}`, { sql: query });
-            const allowed = await apiPost(`/api/sql/execute?lang=${lang}`, { sql: solution.replace(/ LIMIT \d+;$/, ';') });
+            const answer = await apiPost(`/api/sql/execute?lang=${lang}`, { sql: query }, signal);
+            const allowed = await apiPost(`/api/sql/execute?lang=${lang}`, { sql: solution.replace(/ LIMIT \d+;$/, ';') }, signal);
             const reason = checkAnswer(answer, allowed, { limit, sortedBy });
             setResult(answer);
             setWhy(reason);
             setCorrect(reason === null);
             if (reason === null) onSolved();
         } catch (e) {
-            setError(errorText(e));
+            if (!signal.aborted) setError(errorText(e));
         }
     });
 
     const reset = () => {
+        cancel();
         draft.reset();
-        setResets(resets + 1); // a new editor
         setResult(null);
         setError(null);
         setCorrect(null);
@@ -404,7 +403,7 @@ function Practice({ lesson, lang, onSolved, onNext }) {
 
             <div style={{ border: '1px solid var(--glass-border-strong)', borderRadius: 'var(--radius-md)', overflow: 'hidden', marginBottom: 16 }}>
                 <SqlEditor
-                    key={resets}
+                    key={draft.version}
                     height="180px"
                     initial={draft.initial}
                     onChange={draft.save}
@@ -517,6 +516,7 @@ export default function ApprendreSql() {
 
     const [activeIdx, setActiveIdx] = useState(0);
     const { done: completed, save, erase } = useProgress('lecons');
+    const [erased, setErased] = useState(0);
 
     const lesson = LESSONS[activeIdx];
     const lang = locale === 'en' ? 'en' : 'fr';
@@ -535,7 +535,11 @@ export default function ApprendreSql() {
                 text={t('progress', { count: totalCompleted, total: LESSONS.length })}
                 eraseLabel={t('erase')}
                 eraseConfirm={t('erase_confirm')}
-                onErase={erase}
+                onErase={() => {
+                    erase();
+                    eraseDrafts('lecon-');
+                    setErased(erased + 1); // the exercise on screen starts afresh
+                }}
             />
 
             <div className="learn-layout">
@@ -589,7 +593,7 @@ export default function ApprendreSql() {
 
                     <Example key={lesson.id} lesson={lesson} lang={lang} />
 
-                    <Practice key={lesson.id} lesson={lesson} lang={lang} onSolved={() => save(lesson.id, true)} onNext={activeIdx < LESSONS.length - 1 ? () => setActiveIdx(activeIdx + 1) : null} />
+                    <Practice key={`${lesson.id} ${erased}`} lesson={lesson} lang={lang} onSolved={() => save(lesson.id, true)} onNext={activeIdx < LESSONS.length - 1 ? () => setActiveIdx(activeIdx + 1) : null} />
                 </div>
             </div>
         </>

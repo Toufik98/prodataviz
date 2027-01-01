@@ -221,7 +221,7 @@ Un atelier SQL complet :
 - **Éditeur Monaco** avec coloration syntaxique SQL
 - **Navigateur de schéma** — cliquez pour explorer les 7 tables et colonnes
 - **EXPLAIN Query Plan** — visualisez les plans d'exécution SQLite
-- **Score de complexité** — analyse en temps réel de l'efficacité des requêtes
+- **Score de complexité** — dans les défis, le travail de SQLite (nombre d'instructions) comparé à celui de la requête de référence ; dans l'Atelier, lecture du plan d'exécution
 - **Table de résultats** — jusqu'à 1 000 lignes, avec le temps d'exécution
 - **Limites** — lecture seule, 2 secondes par requête, 2 requêtes à la fois (`backend/app/sandbox.py`)
 
