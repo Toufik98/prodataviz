@@ -5,14 +5,15 @@ from pathlib import Path
 
 import pytest
 
-from app.routers.sql_lab import CHALLENGES, NO_TOTALS
+from app.answers import NO_TOTALS, is_correct
+from app.routers.sql_lab import CHALLENGES
 
 LESSONS = (Path(__file__).parents[2] / "frontend/app/[locale]/apprendre-sql/page.js").read_text()
 BY_ID = {c["id"]: c for c in CHALLENGES}
 
 
-def submit(api, id_, sql):
-    r = api.post(f"/sql/challenges/{id_}/submit", json={"sql": sql})
+def submit(api, id_, sql, lang="fr"):
+    r = api.post(f"/sql/challenges/{id_}/submit", params={"lang": lang}, json={"sql": sql})
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -77,10 +78,9 @@ def test_an_answer_that_counts_totals_twice_is_told_why(api):
     other_ties = solution(13, (NO_TOTALS, ""), (TOP3[1], TOP3[1] + ", d.nom DESC"))
     assert "est_total = 0" in submit(api, 13, other_ties)["message"]
     sql = solution(7, (NO_TOTALS, ""))
-    english = api.post("/sql/challenges/7/submit", params={"lang": "en"}, json={"sql": sql}).json()["message"]
-    assert "twice" in english
+    assert "twice" in submit(api, 7, sql, "en")["message"]
     assert submit(api, 7, solution(7))["message"] is None
-    assert submit(api, 7, "SELECT 'x', 1")["message"] is None  # wrong for another reason
+    assert "est_total" not in submit(api, 7, "SELECT 'x', 1")["message"]  # wrong for another reason
 
 
 def test_the_solution_is_given_on_request_only(api):
@@ -111,6 +111,10 @@ def test_figures_quoted_in_the_lesson_on_totals(api):
         assert text in LESSONS and text.replace(",", " ") in LESSONS
 
 
+AVERAGE = "ROUND(AVG(s.salaire_net_median))"
+AVERAGES = ["AVG(s.salaire_net_median)", "ROUND(AVG(s.salaire_net_median), 1)", "ROUND(AVG(s.salaire_net_median), 2)"]
+CS_SALARIES = """FROM statistique s JOIN etablissement e ON s.id_etablissement = e.id JOIN enquete q ON s.id_enquete = q.id
+    WHERE s.code_discipline = 'disc16' AND q.situation = '30 mois après le diplôme'"""
 BEST = "SELECT id, id_etablissement, code_discipline, taux_insertion FROM statistique"
 TOP3 = ("ROW_NUMBER()", "ORDER BY AVG(s.taux_insertion) DESC")
 
@@ -130,37 +134,115 @@ TOP3 = ("ROW_NUMBER()", "ORDER BY AVG(s.taux_insertion) DESC")
     (8, solution(8, (" ORDER BY nb_disciplines DESC", ""))),
     (9, solution(9, ("salaire_moyen DESC", "salaire_moyen"))),
     (14, solution(14, (" ORDER BY ea.salaire_moyen DESC", ""))),
+    (11, solution(11, (" ORDER BY rang", " ORDER BY universite"))),
+    # Five universities, each with its best salary, found another way
+    (6, f"""WITH notes AS (SELECT e.nom AS universite, s.salaire_net_median, ROW_NUMBER() OVER
+        (PARTITION BY e.nom ORDER BY s.salaire_net_median DESC) AS n {CS_SALARIES})
+        SELECT universite, salaire_net_median FROM notes WHERE n = 1 ORDER BY 2 DESC LIMIT 5"""),
+    # The hint offers both functions, and equal salaries may come in any order
+    (11, solution(11, ("RANK()", "ROW_NUMBER()"))),
+    (11, solution(11, ("RANK()", "ROW_NUMBER()"), ("median DESC)", "median DESC, e.nom DESC)"))),
+    (11, solution(11, ("RANK()", "ROW_NUMBER()"), ("median DESC)", "median DESC, e.nom)"))),
+    (11, solution(11, ("RANK()", "DENSE_RANK()"))),
+    # The question asks for no rounding
+    *[(9, solution(9, (AVERAGE, average))) for average in AVERAGES],
+    *[(12, solution(12, (AVERAGE, average))) for average in AVERAGES],
+    (12, f"""WITH y AS (SELECT annee, salaire_moyen AS m FROM ({solution(12, (AVERAGE, AVERAGES[0]))}))
+        SELECT annee, ROUND(m), ROUND(m - LAG(m) OVER (ORDER BY annee)) FROM y"""),
+    (12, f"""WITH y AS (SELECT annee, salaire_moyen AS m FROM ({solution(12, (AVERAGE, AVERAGES[0]))}))
+        SELECT annee, ROUND(m), m - LAG(m) OVER (ORDER BY annee) FROM y"""),
 ], ids=str)
 def test_other_right_answers(api, id_, sql):
-    assert submit(api, id_, sql)["correct"]
+    r = submit(api, id_, sql)
+    assert r["correct"], r["message"]
+    assert r["message"] is None and r["user_score"] is not None and r["user_feedback"]
 
 
-@pytest.mark.parametrize("id_, sql", [
+MONTHS = ("30 mois après le diplôme", "18 mois après le diplôme")
+COLUMNS, ORDER, ROWS, TWICE, ROUNDING, VALUES, TOGETHER = (
+    "colonne", "pas dans l'ordre demandé. Relisez le tri", "la question en demande", "une seule fois", "arrondi", "valeurs inattendues", "mais pas dans ces lignes")
+
+
+@pytest.mark.parametrize("id_, sql, reason", [
     # The question asks for an order
-    (1, "SELECT id, nom FROM academie ORDER BY nom DESC"),
-    (2, solution(2, ("nb_universites DESC", "nb_universites"))),
-    (3, solution(3, ("taux_insertion DESC", "id"))),
-    (16, solution(16, ("salaire_moyen DESC", "salaire_moyen"))),
-    (17, solution(17, ("ORDER BY q.annee", "ORDER BY q.annee DESC"))),
-    # Not the best ones, the same one ten times, one missing, an invented one
-    (5, f"{BEST} WHERE taux_insertion < 100 ORDER BY taux_insertion DESC LIMIT 10"),
-    (5, f"SELECT s.* FROM ({BEST} WHERE taux_insertion = 100 LIMIT 1) s, (SELECT 1 FROM academie LIMIT 10)"),
-    (5, f"{BEST} ORDER BY taux_insertion DESC LIMIT 9"),
-    (5, f"SELECT id, 'x', code_discipline, taux_insertion FROM statistique ORDER BY taux_insertion DESC LIMIT 10"),
-    (13, solution(13, ("rang <= 3", "rang <= 2"))),
-    (13, solution(13, ("AVG(s.taux_insertion) DESC", "AVG(s.taux_insertion)"))),
-    # Same number of rows, other values; one column too few
-    (1, "SELECT id, 'x' FROM academie ORDER BY nom"),
-    (1, "SELECT id FROM academie ORDER BY nom"),
+    (1, "SELECT id, nom FROM academie ORDER BY nom DESC", ORDER),
+    (1, "SELECT id, nom FROM academie ORDER BY id DESC", ORDER),
+    (2, solution(2, ("nb_universites DESC", "nb_universites")), ORDER),
+    (3, solution(3, ("taux_insertion DESC", "id")), ORDER),
+    (7, solution(7, ("salaire_moyen DESC", "salaire_moyen")), ORDER),
+    (16, solution(16, ("salaire_moyen DESC", "salaire_moyen")), ORDER),
+    (17, solution(17, ("ORDER BY q.annee", "ORDER BY q.annee DESC")), ORDER),
+    (18, f"SELECT * FROM ({solution(18)}) ORDER BY salaire", ORDER),
+    (19, solution(19, ("pct_femmes DESC", "pct_femmes")), ORDER),
+    (20, solution(20, ("ORDER BY q.annee", "ORDER BY q.annee DESC")), ORDER),
+    # Too few columns, too many, swapped
+    (1, "SELECT id FROM academie ORDER BY nom", COLUMNS),
+    (1, "SELECT id, nom, 1 FROM academie ORDER BY nom", COLUMNS),
+    (1, "SELECT nom, id FROM academie ORDER BY nom", "pas dans l'ordre demandé : id, nom"),
+    # Too few rows, too many, far too many, none
+    (1, "SELECT id, nom FROM academie ORDER BY nom LIMIT 28", ROWS),
+    (3, solution(3, (" AND nombre_reponses > 50", "")), ROWS),
+    (5, f"{BEST} ORDER BY taux_insertion DESC LIMIT 9", ROWS),
+    (13, solution(13, ("rang <= 3", "rang <= 2")), ROWS),
+    (11, "SELECT 1, 'x', 2 FROM statistique", "trop long"),
+    (1, "SELECT id, nom FROM academie WHERE 0", "aucune ligne"),
+    # Repeated rows
+    (1, "SELECT a.id, a.nom FROM academie a JOIN etablissement e ON e.id_academie = a.id ORDER BY a.nom", TWICE),
+    (6, f"SELECT e.nom, s.salaire_net_median {CS_SALARIES} ORDER BY 2 DESC LIMIT 5", TWICE),
+    (6, f"SELECT e.nom, MAX(s.salaire_net_median) {CS_SALARIES} GROUP BY e.id ORDER BY 2 DESC LIMIT 5", TWICE),
+    # Rounded otherwise than the question asks
+    (7, solution(7, (AVERAGE, AVERAGES[0])), ROUNDING),
+    (10, solution(10, ("taux_insertion), 1)", "taux_insertion), 2)")), "1 décimale"),
+    (17, solution(17, ("taux_insertion), 1)", "taux_insertion))")), "1 décimale"),
+    # Other survey, other calculation, invented values
+    (1, "SELECT id, 'x' FROM academie ORDER BY nom", TWICE),
+    (1, "SELECT id, nom || '.' FROM academie ORDER BY nom", VALUES),
+    (4, "SELECT MIN(salaire_net_median) FROM statistique", VALUES),
+    (5, f"{BEST} WHERE taux_insertion < 100 ORDER BY taux_insertion DESC LIMIT 10", VALUES),
+    (5, "SELECT id, 'x', code_discipline, taux_insertion FROM statistique ORDER BY taux_insertion DESC LIMIT 10", VALUES),
+    (6, solution(6, MONTHS), VALUES),
+    (6, solution(6, ("MAX(s.salaire_net_median) AS", "MIN(s.salaire_net_median) AS")), VALUES),
+    (7, solution(7, MONTHS), VALUES),
+    (9, solution(9, MONTHS), VALUES),
+    (9, solution(9, MONTHS, (AVERAGE, AVERAGES[0])), VALUES),
+    (9, solution(9, (AVERAGE, "AVG(s.salaire_net_median) + 0.3")), VALUES),
+    (9, solution(9, ("'Paris' ELSE 'Province'", "'Province' ELSE 'Paris'")), TOGETHER),
+    (11, solution(11, ("median DESC) AS", "median) AS")), VALUES),
+    (11, solution(11, ("RANK()", "ROW_NUMBER()"), ("s.salaire_net_median DESC)", "e.nom)")), TOGETHER),
+    (11, solution(11, ("RANK() OVER (ORDER BY s.salaire_net_median DESC)", "1")), VALUES),
+    (12, solution(12, MONTHS, (AVERAGE, AVERAGES[0])), ROWS),
+    (12, solution(12, (AVERAGE, "AVG(s.salaire_net_median) + 0.3")), VALUES),
+    (12, solution(12, ("salaire_moyen - LAG(salaire_moyen)", "LAG(salaire_moyen)")), VALUES),
+    (12, solution(12, ("salaire_moyen - LAG(salaire_moyen) OVER (ORDER BY annee)",
+                       "salaire_moyen - LAG(salaire_moyen) OVER (ORDER BY annee) + 1")), VALUES),
+    (13, solution(13, ("AVG(s.taux_insertion) DESC", "AVG(s.taux_insertion)")), VALUES),
+    # One record ten times
+    (5, f"SELECT s.* FROM ({BEST} WHERE taux_insertion = 100 LIMIT 1) s, (SELECT 1 FROM academie LIMIT 10)", TOGETHER),
 ], ids=str)
-def test_wrong_answers(api, id_, sql):
-    assert not submit(api, id_, sql)["correct"]
+def test_wrong_answers_are_refused_and_told_why(api, id_, sql, reason):
+    r = submit(api, id_, sql)
+    assert not r["correct"]
+    assert reason in r["message"], r["message"]
+    # No opinion on the speed of a query that does not answer.
+    assert r["user_score"] is r["user_grade"] is r["optimal_score"] is None
+    assert r["user_feedback"] == r["optimal_feedback"] == []
+    english = submit(api, id_, sql, "en")["message"]
+    assert english and english != r["message"] and not re.search("[éèà«]", re.sub('"[^"]*"|example .*', "", english))
+
+
+@pytest.mark.parametrize("challenge", CHALLENGES, ids=lambda c: str(c["id"]))
+def test_a_refusal_always_has_a_reason(api, challenge):
+    columns = len(challenge["expected_columns"])
+    for sql in (f"SELECT * FROM ({challenge['optimal_query']}) LIMIT 1 OFFSET 1", "SELECT 1",
+                "SELECT " + ", ".join(["NULL"] * columns),
+                f"SELECT {', '.join(['NULL'] * columns)} FROM ({challenge['optimal_query']})",
+                f"SELECT {', '.join(['0.5'] * columns)} FROM ({challenge['optimal_query']})"):
+        r = submit(api, challenge["id"], sql)
+        assert not r["correct"] and len(r["message"]) > 20
 
 
 def test_beyond_200_rows():
     """No solution is that long today, so the comparison is called directly."""
-    from app.routers.sql_lab import is_correct
-
     rows = [(i, i / 3) for i in range(1000)]
     challenge = {"optimal_query": "", "sorted_by": 0}
     assert is_correct(challenge, [list(r) for r in rows], lambda _: rows)
