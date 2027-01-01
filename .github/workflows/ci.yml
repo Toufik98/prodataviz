@@ -112,7 +112,10 @@ jobs:
           for url in http://127.0.0.1:8000/api/academies http://127.0.0.1:3000/projects/prodataviz/fr/; do
             curl -fsS --retry 20 --retry-delay 1 --retry-all-errors -o /dev/null "$url"
           done
+          test "$(docker exec frontend id -un)" = node
           npm test
+          # The resized images of the tests are in the cache: the user of the image can write there.
+          docker exec frontend sh -c 'test -n "$(ls .next/cache/images)"'
 
       - name: Server logs
         if: failure()
