@@ -533,6 +533,21 @@ test.describe('the editor', () => {
         await expect.poll(text).toBe('SELECT code, nom\nFROM discipline\nWHERE ');
     });
 
+    for (const [path, start] of [['sql-lab/', /^-- Écrivez votre requête SQL ici[^]*LIMIT 10;$/], ['defis/?defi=1', /^-- Écrivez votre requête ici\nSELECT$/]]) {
+        test(`gives the first text back on request, on ${path}`, async ({ page }) => {
+            await open(page, `fr/${path}`);
+            await answer(page, 'SELECT id FROM');
+            await expect(page.getByRole('alert').filter({ hasText: /SQL/ })).toBeVisible();
+            await page.reload();
+            const text = () => page.evaluate(() => window.monaco?.editor.getEditors()[0]?.getValue());
+            await expect.poll(text, { timeout: 20000 }).toBe('SELECT id FROM');
+            await page.getByRole('button', { name: 'Réinitialiser' }).click();
+            await expect.poll(text).toMatch(start);
+            await page.reload();
+            await expect.poll(text, { timeout: 20000 }).toMatch(start);
+        });
+    }
+
     test('a query sent during another one runs right after', async ({ page }) => {
         const received = [];
         let free;
@@ -609,18 +624,73 @@ test.describe('a delivery while a page is open', () => {
                 await expect(message).toBeVisible({ timeout: 20000 });
                 await page.waitForTimeout(1000);
                 expect(loads).toBe(2);
+                // The file is back: the menu leads there again.
                 await page.unrouteAll();
-                await message.getByRole('button', { name: 'Recharger' }).click();
+                await page.getByRole('link', { name: 'Explorer' }).click();
+                await expect(page.getByRole('heading', { level: 1, name: /Explorateur|Explorer/ })).toBeVisible();
+                await page.getByRole('link', { name: 'Défis SQL' }).click();
             }
             await expect(page).toHaveURL(/\/fr\/defis\/$/);
             const challenge = page.getByRole('button', { name: /Lister les académies/ });
             await expect(challenge).toContainText('Résolu', { timeout: 20000 });
-            expect(loads).toBe(lasting ? 3 : 1);
+            if (!lasting) expect(loads).toBe(1);
             await challenge.click();
             await expect(page.locator('.monaco-editor').first()).toBeVisible({ timeout: 20000 });
             expect(await page.evaluate(() => window.monaco.editor.getEditors()[0].getValue())).toBe('SELECT 1 -- à finir');
         });
     }
+});
+
+test('a browser that keeps nothing is not told that the work is kept, and never reloads by itself', async ({ page, browser, baseURL }) => {
+    const context = await browser.newContext({ baseURL });
+    const other = await context.newPage();
+    await open(other, 'fr/defis/');
+    const scripts = await other.evaluate(() => [...document.querySelectorAll('script[src]')].map(s => new URL(s.src).pathname));
+    await context.close();
+
+    await page.addInitScript(() => {
+        for (const name of ['sessionStorage', 'localStorage']) Object.defineProperty(window, name, { get() { throw new DOMException('refused', 'SecurityError'); } });
+    });
+    await page.route(url => url.pathname === scripts.at(-1), r => r.fulfill({ status: 404, body: '' }));
+    let loads = 0;
+    page.on('request', r => { if (r.isNavigationRequest()) loads++; });
+    await open(page, 'fr/defis/');
+    const message = page.getByRole('alert').filter({ hasText: "La page n'a pas pu s'afficher." });
+    await expect(message).toBeVisible({ timeout: 20000 });
+    await expect(message).not.toContainText('gardés');
+    await page.waitForTimeout(1500);
+    expect(loads).toBe(1);
+});
+
+test('the texts can be read without JavaScript', async ({ browser, baseURL }) => {
+    const context = await browser.newContext({ baseURL, javaScriptEnabled: false });
+    const page = await context.newPage();
+    for (const [path, title, text] of [
+        ['fr/a-propos/', 'À propos', /Licence Ouverte v2\.0/], ['en/a-propos/', 'About', /Licence Ouverte v2\.0/],
+        ['fr/apprendre-sql/', 'Apprendre SQL', /./], ['en/apprendre-sql/', 'Learn SQL', /./],
+    ]) {
+        await open(page, path);
+        await expect(page.getByRole('heading', { level: 1 }), path).toContainText(title);
+        await expect(page.locator('main p:visible').filter({ hasText: text }).nth(path.includes('sql') ? 1 : 0), path).toBeVisible();
+    }
+    await context.close();
+});
+
+test('the list of challenges does not jump when it arrives on a slow phone', async ({ browser, baseURL }) => {
+    const context = await browser.newContext({ baseURL, viewport: { width: 360, height: 740 } });
+    const page = await context.newPage();
+    const network = await context.newCDPSession(page);
+    await network.send('Network.enable');
+    await network.send('Network.emulateNetworkConditions', { offline: false, latency: 80, downloadThroughput: 400e3, uploadThroughput: 200e3 });
+    await page.addInitScript(() => {
+        window.moved = 0;
+        new PerformanceObserver(list => list.getEntries().forEach(e => { window.moved += e.value; })).observe({ type: 'layout-shift', buffered: true });
+    });
+    await open(page, 'fr/defis/');
+    await expect(page.getByRole('button', { name: /Lister les académies/ })).toBeVisible({ timeout: 20000 });
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => window.moved)).toBeLessThan(0.05);
+    await context.close();
 });
 
 test('the logo is resized once, then comes from the cache', async ({ request }) => {
@@ -655,6 +725,15 @@ test.describe('lessons', () => {
             await expect(page.locator('.learn-feedback-wrong')).toContainText(why);
         });
     }
+
+    test('erasing the progress also erases the answer on screen', async ({ page }) => {
+        await open(page, 'fr/apprendre-sql/');
+        await answer(page, 'SELECT code, nom FROM domaine');
+        await expect(page.getByText('Votre requête retourne les bons résultats.')).toBeVisible();
+        page.on('dialog', d => d.accept());
+        await page.getByRole('button', { name: 'Effacer ma progression' }).click();
+        await expect.poll(() => page.evaluate(() => window.monaco.editor.getEditors()[0]?.getValue())).toBe('SELECT ');
+    });
 
     test('the result of an example stays with its lesson', async ({ page }) => {
         let free;
@@ -801,9 +880,14 @@ test.describe('challenges', () => {
         await open(page, 'fr/defis/');
         await expect(page.getByText('Progression : 1/20 défis résolus')).toBeVisible();
         await expect(page.getByRole('button', { name: /Lister les académies/ })).toContainText('Résolu');
-        page.on('dialog', d => d.accept());
+        const asked = [];
+        page.on('dialog', d => { asked.push(d.message()); d.accept(); });
         await page.getByRole('button', { name: 'Effacer ma progression' }).click();
         await expect(page.getByText('Progression : 0/20 défis résolus')).toBeVisible();
+        expect(asked).toEqual([expect.stringContaining('le texte de vos réponses')]);
+        await page.getByRole('button', { name: /Lister les académies/ }).click();
+        await expect.poll(() => page.evaluate(() => window.monaco?.editor.getEditors()[0]?.getValue()), { timeout: 20000 }).toMatch(/^-- Écrivez/);
+        await page.getByRole('button', { name: /Retour/ }).click();
         await page.reload();
         await settled(page);
         await expect(page.getByText('Progression : 0/20 défis résolus')).toBeVisible();

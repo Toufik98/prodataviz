@@ -28,26 +28,50 @@ router = APIRouter(prefix="/api/sql", tags=["SQL Lab"])
 # Complexity scoring algorithm
 # ──────────────────────────────────────────────
 
-def compute_complexity_score(sql: str, plan_rows: list, lang: str = "fr") -> dict:
+LARGE_TABLE = "statistique"  # 19,242 rows. The others have 361 at most: reading or sorting them whole costs nothing.
+
+
+def table_read(name: str, sql: str) -> str:
+    """The table behind a name of the plan, which may be an alias. A subquery or a WITH keeps its own name."""
+    alias = re.search(rf"\b(?:FROM|JOIN|,)\s*(\w+)\s+(?:AS\s+)?{re.escape(name)}\b", sql, re.IGNORECASE)
+    return (alias.group(1) if alias else name).lower()
+
+
+def compute_complexity_score(sql: str, plan_rows: list, lang: str = "fr", unavoidable: Optional[list] = None) -> dict:
     """
     Analyze an EXPLAIN QUERY PLAN output and score the query 0-100.
     Higher is better. Grade: A(≥90), B(≥75), C(≥60), D(≥40), F(<40).
+
+    `unavoidable`: the "costs" of the reference query of a challenge. Every right answer pays them,
+    so they take no point and get no advice: only what the reference avoids is counted.
     """
     score = 100
     feedback = []
+    costs = []
+    allowed = list(unavoidable or [])
     uses_index = False
     sql_upper = sql.upper()
+    large = re.search(rf"\b{LARGE_TABLE}\b", sql, re.IGNORECASE)
+
+    def cost(kind, points, fr, en):
+        nonlocal score
+        costs.append(kind)
+        if kind in allowed:
+            allowed.remove(kind)
+            return
+        score -= points
+        feedback.append(fr if lang == "fr" else en)
 
     # --- Analyze execution plan ---
     for step in plan_rows:
         detail = step.get("detail", "")
 
-        # Full table scan = bad
-        if "SCAN" in detail and "USING" not in detail:
-            score -= 25
-            table_match = re.search(r"SCAN (\w+)", detail)
-            table_name = table_match.group(1) if table_match else "table"
-            feedback.append(f"❌ Full table scan sur `{table_name}` → ajoutez un WHERE indexé" if lang == "fr" else f"❌ Full table scan on `{table_name}` → add an indexed WHERE")
+        # The whole large table, row by row
+        scan = re.match(r"SCAN (\w+)", detail)
+        if scan and "USING" not in detail and table_read(scan.group(1), sql) == LARGE_TABLE:
+            cost("scan", 25,
+                 f"❌ Lecture complète de `{LARGE_TABLE}` → filtrez sur une colonne indexée, si la question ne porte pas sur toutes les lignes",
+                 f"❌ The whole `{LARGE_TABLE}` table is read → filter on an indexed column, unless the question is about every row")
 
         # Using index = good
         if "USING INDEX" in detail:
@@ -62,58 +86,51 @@ def compute_complexity_score(sql: str, plan_rows: list, lang: str = "fr") -> dic
             feedback.append("🌟 Covering index → pas de lookup table, optimal !" if lang == "fr" else "🌟 Covering index → no table lookup, optimal!")
 
         # TEMP B-TREE = sorting without appropriate index
-        if "TEMP B-TREE" in detail:
-            score -= 10
+        if "TEMP B-TREE" in detail and large:
             if "ORDER BY" in detail:
-                feedback.append("⚠️ Tri temporaire (ORDER BY sans index adapté)" if lang == "fr" else "⚠️ Temporary sort (ORDER BY without suitable index)")
+                cost("sort", 10, "⚠️ Tri temporaire (ORDER BY sans index adapté)", "⚠️ Temporary sort (ORDER BY without suitable index)")
             elif "GROUP BY" in detail:
-                feedback.append("⚠️ Regroupement temporaire (GROUP BY sans index adapté)" if lang == "fr" else "⚠️ Temporary grouping (GROUP BY without suitable index)")
+                cost("sort", 10, "⚠️ Regroupement temporaire (GROUP BY sans index adapté)", "⚠️ Temporary grouping (GROUP BY without suitable index)")
             elif "DISTINCT" in detail:
-                feedback.append("⚠️ Dédoublonnage temporaire (DISTINCT coûteux)" if lang == "fr" else "⚠️ Temporary deduplication (expensive DISTINCT)")
+                cost("sort", 10, "⚠️ Dédoublonnage temporaire (DISTINCT coûteux)", "⚠️ Temporary deduplication (expensive DISTINCT)")
             else:
-                feedback.append("⚠️ TEMP B-TREE détecté → opération non indexée" if lang == "fr" else "⚠️ TEMP B-TREE detected → unindexed operation")
+                cost("sort", 10, "⚠️ TEMP B-TREE détecté → opération non indexée", "⚠️ TEMP B-TREE detected → unindexed operation")
 
         # SEARCH with PK = optimal
         if "SEARCH" in detail and "PRIMARY KEY" in detail:
             uses_index = True
-            feedback.append(f"✅ Recherche par clé primaire (optimal)" if lang == "fr" else f"✅ Primary key search (optimal)")
+            feedback.append("✅ Recherche par clé primaire (optimal)" if lang == "fr" else "✅ Primary key search (optimal)")
 
     # --- SQL syntax analysis ---
     if "SELECT *" in sql_upper:
-        score -= 15
-        feedback.append("⚠️ `SELECT *` → spécifiez uniquement les colonnes nécessaires" if lang == "fr" else "⚠️ `SELECT *` → specify only the necessary columns")
+        cost("star", 15, "⚠️ `SELECT *` → spécifiez uniquement les colonnes nécessaires", "⚠️ `SELECT *` → specify only the necessary columns")
 
-    if "LIMIT" not in sql_upper and "COUNT" not in sql_upper and "AVG" not in sql_upper:
-        score -= 10
-        feedback.append("⚠️ Pas de LIMIT → risque de résultat volumineux" if lang == "fr" else "⚠️ No LIMIT → risk of large result set")
+    if large and not re.search(r"\b(LIMIT|GROUP\s+BY|(COUNT|AVG|MAX|MIN|SUM)\s*\()", sql_upper):
+        cost("limit", 10, "⚠️ Pas de LIMIT → risque de résultat volumineux", "⚠️ No LIMIT → risk of large result set")
 
-    join_count = sql_upper.count("JOIN")
-    if join_count > 3:
-        score -= 5 * (join_count - 3)
-        feedback.append(f"⚠️ {join_count} JOINs → envisagez de décomposer la requête" if lang == "fr" else f"⚠️ {join_count} JOINs → consider breaking down the query")
+    join_count = len(re.findall(r"\bJOIN\b", sql_upper))
+    for _ in range(join_count - 3):
+        cost("join", 5, f"⚠️ {join_count} JOINs → envisagez de décomposer la requête", f"⚠️ {join_count} JOINs → consider breaking down the query")
 
-    if "WHERE" not in sql_upper and "JOIN" in sql_upper:
-        score -= 15
-        feedback.append("❌ JOIN sans WHERE → potentiel produit cartésien" if lang == "fr" else "❌ JOIN without WHERE → potential Cartesian product")
-    elif "WHERE" not in sql_upper and join_count == 0:
-        score -= 10
-        feedback.append("⚠️ Pas de clause WHERE → scan complet probable" if lang == "fr" else "⚠️ No WHERE clause → full scan probable")
+    conditions = len(re.findall(r"\b(?:ON|USING|NATURAL)\b", sql_upper))
+    if join_count > conditions and not re.search(r"\bWHERE\b", sql_upper):
+        cost("product", 15, "❌ JOIN sans condition → chaque ligne est associée à toutes les autres (produit cartésien)",
+             "❌ JOIN without a condition → each row is paired with every other (Cartesian product)")
 
     if re.search(r"LIKE\s+'%", sql_upper):
-        score -= 10
-        feedback.append("⚠️ `LIKE '%...'` → empêche l'utilisation d'index (wildcard en début)" if lang == "fr" else "⚠️ `LIKE '%...'` → prevents index use (leading wildcard)")
+        cost("like", 10, "⚠️ `LIKE '%...'` → empêche l'utilisation d'index (wildcard en début)", "⚠️ `LIKE '%...'` → prevents index use (leading wildcard)")
 
     # Check for subqueries in WHERE (could be inefficient)
     if sql_upper.count("SELECT") > 2:
-        feedback.append("💡 Sous-requêtes multiples détectées → vérifiez si un JOIN serait plus efficace" if lang == "fr" else "💡 Multiple subqueries detected → check if a JOIN is more efficient")
+        cost("subqueries", 0, "💡 Sous-requêtes multiples détectées → vérifiez si un JOIN serait plus efficace", "💡 Multiple subqueries detected → check if a JOIN is more efficient")
 
     # Check for DISTINCT (often a sign of a bad join)
     if "DISTINCT" in sql_upper and join_count > 1:
-        score -= 5
-        feedback.append("⚠️ DISTINCT avec JOINs multiples → vérifiez la cardinalité des jointures" if lang == "fr" else "⚠️ DISTINCT with multiple JOINs → check join cardinality")
+        cost("distinct", 5, "⚠️ DISTINCT avec JOINs multiples → vérifiez la cardinalité des jointures", "⚠️ DISTINCT with multiple JOINs → check join cardinality")
 
     if not feedback:
         feedback.append("✅ Requête bien optimisée !" if lang == "fr" else "✅ Query well optimized!")
+    feedback = list(dict.fromkeys(feedback))  # the same advice once
 
     # Clamp and grade
     score = max(0, min(100, score))
@@ -134,6 +151,7 @@ def compute_complexity_score(sql: str, plan_rows: list, lang: str = "fr") -> dic
         "feedback": feedback,
         "uses_index": uses_index,
         "cost": len(plan_rows),
+        "costs": costs,
     }
 
 
@@ -152,7 +170,6 @@ CHALLENGES = [
         "hints": {"fr": ["Utilisez SELECT et ORDER BY", "La table s'appelle 'academie'"], "en": ["Use SELECT and ORDER BY", "The table is named 'academie'"]},
         "optimal_query": "SELECT id, nom FROM academie ORDER BY nom",
         "sorted_by": 1,
-        "optimal_score": 95,
         "explanation": {"fr": "Requête simple sans JOIN ni filtre. L'ORDER BY sur 29 lignes est instantané.", "en": "Simple query without JOIN or filter. ORDER BY on 29 rows is instantaneous."},
     },
     {
@@ -165,22 +182,20 @@ CHALLENGES = [
         "hints": {"fr": ["Joignez 'academie' et 'etablissement'", "Utilisez COUNT() et GROUP BY"], "en": ["Join 'academie' and 'etablissement'", "Use COUNT() and GROUP BY"]},
         "optimal_query": "SELECT a.nom AS academie, COUNT(e.id) AS nb_universites FROM academie a LEFT JOIN etablissement e ON a.id = e.id_academie GROUP BY a.id, a.nom ORDER BY nb_universites DESC",
         "sorted_by": 1,
-        "optimal_score": 90,
         "explanation": {"fr": "LEFT JOIN pour inclure les académies sans établissement. GROUP BY sur la PK est optimal.", "en": "LEFT JOIN to include academies without establishments. GROUP BY on the PK is optimal."},
     },
     {
         "id": 3,
         "level": 1,
         "title": {"fr": "Statistiques Informatique", "en": "Computer Science Stats"},
-        "question": {"fr": "Trouvez toutes les statistiques pour l'Informatique (code 'disc16') avec plus de 50 répondants. Retournez les colonnes 'id', 'id_etablissement', 'nombre_reponses', 'taux_insertion'. Triez par taux d'insertion décroissant.", "en": "Find all statistics for Computer Science (code 'disc16') with more than 50 respondents. Return 'id', 'id_etablissement', 'nombre_reponses', 'taux_insertion'. Sort by descending placement rate."},
+        "question": {"fr": "Trouvez toutes les statistiques pour l'Informatique (code 'disc16') avec plus de 50 répondants. Retournez les colonnes 'id', 'id_etablissement', 'nombre_reponses', 'taux_insertion'. Triez par taux d'insertion décroissant. Si vous gardez les lignes sans taux, mettez-les à la fin.", "en": "Find all statistics for Computer Science (code 'disc16') with more than 50 respondents. Return 'id', 'id_etablissement', 'nombre_reponses', 'taux_insertion'. Sort by descending placement rate. If you keep the rows without a rate, put them last."},
         "expected_columns": ["id", "id_etablissement", "nombre_reponses", "taux_insertion"],
         "expected_row_count": None,
         "hints": {"fr": ["Filtrez avec WHERE sur code_discipline et nombre_reponses", "N'oubliez pas que taux_insertion peut être NULL"], "en": ["Filter with WHERE on code_discipline and nombre_reponses", "Don't forget taux_insertion can be NULL"]},
         "optimal_query": "SELECT id, id_etablissement, nombre_reponses, taux_insertion FROM statistique WHERE code_discipline = 'disc16' AND nombre_reponses > 50 AND taux_insertion IS NOT NULL ORDER BY taux_insertion DESC",
-        # The question does not say what to do with a missing rate.
+        # The question lets the visitor keep the rows without a rate, at the end.
         "also_accepted": ["SELECT id, id_etablissement, nombre_reponses, taux_insertion FROM statistique WHERE code_discipline = 'disc16' AND nombre_reponses > 50 ORDER BY taux_insertion DESC"],
         "sorted_by": 3,
-        "optimal_score": 90,
         "explanation": {"fr": "L'index idx_stat_disc accélère le filtre sur code_discipline. Le WHERE élimine les NULL.", "en": "The idx_stat_disc index speeds up filtering on code_discipline. The WHERE clause eliminates NULLs."},
     },
     {
@@ -192,7 +207,6 @@ CHALLENGES = [
         "expected_row_count": 1,
         "hints": {"fr": ["Utilisez la fonction MAX()", "Colonne : salaire_net_median dans la table statistique"], "en": ["Use the MAX() function", "Column: salaire_net_median in the statistique table"]},
         "optimal_query": "SELECT MAX(salaire_net_median) AS max_salaire FROM statistique",
-        "optimal_score": 85,
         "explanation": {"fr": "MAX() avec l'index idx_stat_salaire est très rapide (dernier élément du B-tree).", "en": "MAX() with the idx_stat_salaire index is extremely fast (last element of the B-tree)."},
     },
     {
@@ -209,7 +223,6 @@ CHALLENGES = [
             "query": "SELECT id, id_etablissement, code_discipline, taux_insertion FROM statistique WHERE taux_insertion = (SELECT MAX(taux_insertion) FROM statistique)",
             "columns": [0, 1, 2, 3], "fixed": [3],
         },
-        "optimal_score": 95,
         "explanation": {"fr": "L'index idx_stat_insertion couvre exactement cette requête. Pas de scan nécessaire.", "en": "The idx_stat_insertion index covers this query exactly. No scan is needed."},
     },
     {
@@ -221,7 +234,6 @@ CHALLENGES = [
         "expected_row_count": 5,
         "hints": {"fr": ["Joignez statistique, etablissement et enquete (3 tables)", "Filtrez sur code_discipline = 'disc16' et situation = '30 mois après le diplôme'", "Une université a une ligne par enquête : gardez la meilleure avec MAX(). Ici, regroupez par e.nom et non par e.id : la question veut chaque nom une seule fois, et cinq noms ont deux codes"], "en": ["Join statistique, etablissement and enquete (3 tables)", "Filter on code_discipline = 'disc16' and situation = '30 mois après le diplôme'", "A university has one row per survey: keep the best one with MAX(). Here, group by e.nom, not by e.id: the question wants each name only once, and five names have two codes"]},
         "optimal_query": "SELECT e.nom AS universite, MAX(s.salaire_net_median) AS salaire_net_median FROM statistique s JOIN etablissement e ON s.id_etablissement = e.id JOIN enquete q ON s.id_enquete = q.id WHERE s.code_discipline = 'disc16' AND q.situation = '30 mois après le diplôme' GROUP BY e.nom ORDER BY MAX(s.salaire_net_median) DESC LIMIT 5",
-        "optimal_score": 90,
         "explanation": {"fr": "GROUP BY sur le nom, car une université qui change de statut change de code. MAX() ignore les valeurs absentes.", "en": "GROUP BY on the name, because a university that changes status changes code. MAX() ignores missing values."},
     },
     {
@@ -234,7 +246,6 @@ CHALLENGES = [
         "hints": {"fr": ["Joignez statistique → discipline → domaine, et enquete pour l'année et la situation", "Utilisez AVG() et GROUP BY", "Fonction ROUND() pour arrondir", "Certaines lignes sont le total d'autres lignes : écartez-les avec est_total = 0"], "en": ["Join statistique → discipline → domaine, and enquete for the year and the situation", "Use AVG() and GROUP BY", "ROUND() function to round", "Some rows are the total of other rows: leave them out with est_total = 0"]},
         "optimal_query": "SELECT d.nom AS domaine, ROUND(AVG(s.salaire_net_median)) AS salaire_moyen FROM statistique s JOIN discipline disc ON s.code_discipline = disc.code JOIN domaine d ON disc.code_domaine = d.code JOIN enquete q ON s.id_enquete = q.id WHERE q.annee = '2020' AND q.situation = '30 mois après le diplôme' AND s.salaire_net_median IS NOT NULL AND s.est_total = 0 GROUP BY d.code, d.nom ORDER BY salaire_moyen DESC",
         "sorted_by": 1,
-        "optimal_score": 85,
         "explanation": {"fr": "Trois JOIN sur des clés. Les mêmes diplômés répondent à 18 et à 30 mois : on choisit une situation. GROUP BY sur la PK du domaine.", "en": "Three JOINs on keys. The same graduates answer at 18 and at 30 months: choose one. GROUP BY on the domain PK."},
     },
     {
@@ -247,7 +258,6 @@ CHALLENGES = [
         "hints": {"fr": ["Utilisez GROUP BY et HAVING avec COUNT(DISTINCT ...)", "Le filtre sur le nombre de disciplines doit être dans HAVING, pas WHERE", "Regroupez par e.id et non par e.nom : cinq noms ont deux codes", "Certaines lignes sont le total d'autres lignes : écartez-les avec est_total = 0"], "en": ["Use GROUP BY and HAVING with COUNT(DISTINCT ...)", "The filter on the number of disciplines must be in HAVING, not WHERE", "Group by e.id, not by e.nom: five names have two codes", "Some rows are the total of other rows: leave them out with est_total = 0"]},
         "optimal_query": "SELECT e.nom AS universite, COUNT(DISTINCT s.code_discipline) AS nb_disciplines FROM statistique s JOIN etablissement e ON s.id_etablissement = e.id WHERE s.taux_insertion > 95 AND s.taux_insertion IS NOT NULL AND s.est_total = 0 GROUP BY e.id, e.nom HAVING COUNT(DISTINCT s.code_discipline) >= 3 ORDER BY nb_disciplines DESC",
         "by_name": ("GROUP BY e.id, e.nom", "GROUP BY e.nom"),
-        "optimal_score": 80,
         "explanation": {"fr": "HAVING filtre après le GROUP BY. COUNT(DISTINCT) est nécessaire pour éviter les doublons par année.", "en": "HAVING filters after the GROUP BY. COUNT(DISTINCT) is necessary to avoid duplicates by year."},
     },
     {
@@ -261,7 +271,6 @@ CHALLENGES = [
         "optimal_query": "SELECT CASE WHEN e.id_academie = 'A01' THEN 'Paris' ELSE 'Province' END AS zone, ROUND(AVG(s.salaire_net_median)) AS salaire_moyen FROM statistique s JOIN etablissement e ON s.id_etablissement = e.id JOIN enquete q ON s.id_enquete = q.id WHERE s.code_discipline = 'disc02' AND q.situation = '30 mois après le diplôme' AND s.salaire_net_median IS NOT NULL GROUP BY zone ORDER BY salaire_moyen DESC",
         # The question asks for no rounding.
         "free_rounding": {"columns": [1], "query": "SELECT CASE WHEN e.id_academie = 'A01' THEN 'Paris' ELSE 'Province' END AS zone, AVG(s.salaire_net_median) AS salaire_moyen FROM statistique s JOIN etablissement e ON s.id_etablissement = e.id JOIN enquete q ON s.id_enquete = q.id WHERE s.code_discipline = 'disc02' AND q.situation = '30 mois après le diplôme' AND s.salaire_net_median IS NOT NULL GROUP BY zone"},
-        "optimal_score": 85,
         "explanation": {"fr": "CASE WHEN dans le SELECT crée un champ calculé. GROUP BY sur la zone agrège correctement.", "en": "CASE WHEN in SELECT creates a calculated field. GROUP BY on the zone aggregates correctly."},
     },
     {
@@ -273,7 +282,6 @@ CHALLENGES = [
         "expected_row_count": None,
         "hints": {"fr": ["Utilisez une sous-requête (SELECT AVG(...)) dans la clause HAVING", "Une CTE (WITH ...) évite d'écrire deux fois les mêmes filtres", "Certaines lignes sont le total d'autres lignes : écartez-les avec est_total = 0"], "en": ["Use a subquery (SELECT AVG(...)) in the HAVING clause", "A CTE (WITH ...) avoids writing the same filters twice", "Some rows are the total of other rows: leave them out with est_total = 0"]},
         "optimal_query": "WITH lignes AS (SELECT s.code_discipline, s.taux_insertion FROM statistique s JOIN enquete q ON s.id_enquete = q.id WHERE q.situation = '30 mois après le diplôme' AND q.diplome = 'MASTER LMD' AND s.taux_insertion IS NOT NULL AND s.est_total = 0) SELECT d.nom AS discipline, ROUND(AVG(l.taux_insertion), 1) AS taux_moyen FROM lignes l JOIN discipline d ON l.code_discipline = d.code GROUP BY d.code, d.nom HAVING AVG(l.taux_insertion) > (SELECT AVG(taux_insertion) FROM lignes) ORDER BY taux_moyen DESC",
-        "optimal_score": 80,
         "explanation": {"fr": "La CTE fixe le périmètre une seule fois, pour les disciplines et pour la moyenne générale. La sous-requête scalaire du HAVING n'est évaluée qu'une fois.", "en": "The CTE sets the scope once, for the disciplines and for the overall average. The scalar subquery in HAVING is evaluated only once."},
     },
     {
@@ -294,7 +302,6 @@ CHALLENGES = [
             "query": "SELECT e.nom AS universite, s.salaire_net_median FROM statistique s JOIN etablissement e ON s.id_etablissement = e.id JOIN enquete q ON s.id_enquete = q.id WHERE s.code_discipline = 'disc16' AND q.annee = '2020' AND q.situation = '30 mois après le diplôme' AND q.diplome = 'MASTER LMD' AND s.salaire_net_median IS NOT NULL",
             "columns": [1, 2], "fixed": [0, 2],
         },
-        "optimal_score": 85,
         "explanation": {"fr": "RANK() gère automatiquement les ex æquo. OVER() définit la fenêtre de tri.", "en": "RANK() automatically handles ties. OVER() defines the sort window."},
     },
     {
@@ -308,7 +315,6 @@ CHALLENGES = [
         "optimal_query": "WITH yearly AS (SELECT q.annee, ROUND(AVG(s.salaire_net_median)) AS salaire_moyen FROM statistique s JOIN enquete q ON s.id_enquete = q.id WHERE s.code_discipline = 'disc16' AND q.situation = '30 mois après le diplôme' AND s.salaire_net_median IS NOT NULL GROUP BY q.annee) SELECT annee, salaire_moyen, salaire_moyen - LAG(salaire_moyen) OVER (ORDER BY annee) AS variation FROM yearly ORDER BY annee",
         # The question asks for no rounding, neither of the averages nor of their difference.
         "free_rounding": {"columns": [1, 2], "difference": 2, "query": "WITH yearly AS (SELECT q.annee, AVG(s.salaire_net_median) AS salaire_moyen FROM statistique s JOIN enquete q ON s.id_enquete = q.id WHERE s.code_discipline = 'disc16' AND q.situation = '30 mois après le diplôme' AND s.salaire_net_median IS NOT NULL GROUP BY q.annee) SELECT annee, salaire_moyen, salaire_moyen - LAG(salaire_moyen) OVER (ORDER BY annee) AS variation FROM yearly"},
-        "optimal_score": 85,
         "explanation": {"fr": "CTE 'yearly' calcule les moyennes. LAG() accède à la ligne précédente dans la fenêtre.", "en": "CTE 'yearly' calculates the averages. LAG() accesses the previous row in the ordered window."},
     },
     {
@@ -326,7 +332,6 @@ CHALLENGES = [
             "query": "WITH ranked AS (SELECT a.nom AS academie, d.nom AS discipline, ROUND(AVG(s.taux_insertion), 1) AS taux_moyen, RANK() OVER (PARTITION BY a.id ORDER BY AVG(s.taux_insertion) DESC) AS rang FROM statistique s JOIN etablissement e ON s.id_etablissement = e.id JOIN academie a ON e.id_academie = a.id JOIN discipline d ON s.code_discipline = d.code JOIN enquete q ON s.id_enquete = q.id WHERE q.annee = '2020' AND q.situation = '30 mois après le diplôme' AND s.taux_insertion IS NOT NULL AND s.est_total = 0 GROUP BY a.id, a.nom, d.code, d.nom) SELECT academie, discipline, taux_moyen FROM ranked WHERE rang <= 3",
             "columns": [0, 1, 2], "fixed": [0, 2, 3],
         },
-        "optimal_score": 75,
         "explanation": {"fr": "PARTITION BY crée une fenêtre par académie. ROW_NUMBER est préféré à RANK ici.", "en": "PARTITION BY creates a window per academy. ROW_NUMBER is preferred to RANK here."},
     },
     {
@@ -339,7 +344,6 @@ CHALLENGES = [
         "hints": {"fr": ["Une première CTE calcule le salaire moyen de chaque université", "Regroupez par e.id et non par e.nom : cinq noms ont deux codes", "Une seconde calcule la moyenne de ces salaires par académie", "Comparez ensuite le salaire de chaque université à la moyenne de son académie", "Certaines lignes sont le total d'autres lignes : écartez-les avec est_total = 0"], "en": ["A first CTE calculates the average salary of each university", "Group by e.id, not by e.nom: five names have two codes", "A second one calculates the average of these salaries by academy", "Then compare the salary of each university to the average of its academy", "Some rows are the total of other rows: leave them out with est_total = 0"]},
         "optimal_query": "WITH etab_avg AS (SELECT s.id_etablissement, e.nom AS universite, a.nom AS academie, a.id AS id_academie, ROUND(AVG(s.salaire_net_median)) AS salaire_moyen FROM statistique s JOIN etablissement e ON s.id_etablissement = e.id JOIN academie a ON e.id_academie = a.id JOIN enquete q ON s.id_enquete = q.id WHERE q.situation = '30 mois après le diplôme' AND s.salaire_net_median IS NOT NULL AND s.est_total = 0 GROUP BY s.id_etablissement, e.nom, a.nom, a.id), acad_avg AS (SELECT id_academie, ROUND(AVG(salaire_moyen)) AS moyenne_academie FROM etab_avg GROUP BY id_academie) SELECT ea.universite, ea.academie, ea.salaire_moyen, aa.moyenne_academie FROM etab_avg ea JOIN acad_avg aa ON ea.id_academie = aa.id_academie WHERE ea.salaire_moyen > aa.moyenne_academie ORDER BY ea.salaire_moyen DESC",
         "by_name": ("GROUP BY s.id_etablissement, e.nom,", "GROUP BY e.nom,"),
-        "optimal_score": 75,
         "explanation": {"fr": "Deux CTEs chaînées : une pour le salaire moyen par établissement, une pour la moyenne par académie.", "en": "Two chained CTEs: one for the average salary by establishment, one for the average per academy."},
     },
     {
@@ -351,7 +355,6 @@ CHALLENGES = [
         "expected_row_count": None,
         "hints": {"fr": ["Commencez par calculer le salaire moyen par (domaine, établissement, discipline)", "Puis utilisez ROW_NUMBER() PARTITION BY domaine pour prendre le meilleur", "Vous aurez besoin de JOIN sur 5 tables", "Certaines lignes sont le total d'autres lignes : écartez-les avec est_total = 0"], "en": ["Start by calculating the average salary by (domain, establishment, discipline)", "Then use ROW_NUMBER() PARTITION BY domain to take the best", "You will need JOIN on 5 tables", "Some rows are the total of other rows: leave them out with est_total = 0"]},
         "optimal_query": "WITH detail AS (SELECT dom.nom AS domaine, dom.code AS code_domaine, e.nom AS etablissement, d.nom AS discipline, ROUND(AVG(s.salaire_net_median)) AS salaire_moyen, ROW_NUMBER() OVER (PARTITION BY dom.code ORDER BY AVG(s.salaire_net_median) DESC) AS rang FROM statistique s JOIN etablissement e ON s.id_etablissement = e.id JOIN discipline d ON s.code_discipline = d.code JOIN domaine dom ON d.code_domaine = dom.code JOIN enquete q ON s.id_enquete = q.id WHERE q.annee = '2020' AND q.situation = '30 mois après le diplôme' AND q.diplome = 'MASTER LMD' AND s.salaire_net_median IS NOT NULL AND s.est_total = 0 GROUP BY dom.code, dom.nom, e.id, e.nom, d.code, d.nom) SELECT domaine, etablissement AS meilleur_etablissement, discipline AS meilleure_discipline, salaire_moyen FROM detail WHERE rang = 1 ORDER BY salaire_moyen DESC",
-        "optimal_score": 70,
         "explanation": {"fr": "Requête complexe justifiée : 5 JOINs nécessaires pour traverser tout le schéma. CTE + ROW_NUMBER par domaine.", "en": "Complex query justified: 5 JOINs needed to traverse the entire schema. CTE + ROW_NUMBER by domain."},
     },
     # ── Visualization challenges (16-20) ────────────
@@ -365,7 +368,6 @@ CHALLENGES = [
         "hints": {"fr": ["Joignez statistique -> discipline -> domaine et enquete", "Filtrez sur situation = '30 mois après le diplôme'", "GROUP BY domaine, ORDER BY salaire_moyen DESC", "Certaines lignes sont le total d'autres lignes : écartez-les avec est_total = 0"], "en": ["Join statistique -> discipline -> domaine and enquete", "Filter on situation = '30 mois après le diplôme'", "GROUP BY domain, ORDER BY salaire_moyen DESC", "Some rows are the total of other rows: leave them out with est_total = 0"]},
         "optimal_query": "SELECT dom.nom AS domaine, ROUND(AVG(s.salaire_net_median)) AS salaire_moyen FROM statistique s JOIN discipline d ON s.code_discipline = d.code JOIN domaine dom ON d.code_domaine = dom.code JOIN enquete q ON s.id_enquete = q.id WHERE q.situation = '30 mois après le diplôme' AND s.salaire_net_median IS NOT NULL AND s.est_total = 0 GROUP BY dom.code, dom.nom ORDER BY salaire_moyen DESC",
         "sorted_by": 1,
-        "optimal_score": 80,
         "explanation": {"fr": "Triple JOIN efficace. GROUP BY sur la PK du domaine.", "en": "Efficient triple JOIN. GROUP BY on the domain PK."},
         "viz_type": "bar",
         "viz_config": {"x": "domaine", "y": "salaire_moyen", "label": {"fr": "Salaire moyen (EUR)", "en": "Average salary (EUR)"}},
@@ -380,7 +382,6 @@ CHALLENGES = [
         "hints": {"fr": ["Joignez statistique et enquete", "Filtrez : code_discipline, situation, taux_insertion IS NOT NULL", "GROUP BY annee, ORDER BY annee"], "en": ["Join statistique and enquete", "Filter: code_discipline, situation, taux_insertion IS NOT NULL", "GROUP BY annee, ORDER BY annee"]},
         "optimal_query": "SELECT q.annee, ROUND(AVG(s.taux_insertion), 1) AS taux_moyen FROM statistique s JOIN enquete q ON s.id_enquete = q.id WHERE s.code_discipline = 'disc16' AND q.situation = '30 mois après le diplôme' AND s.taux_insertion IS NOT NULL GROUP BY q.annee ORDER BY q.annee",
         "sorted_by": 0,
-        "optimal_score": 85,
         "explanation": {"fr": "Requête simple avec index sur code_discipline. GROUP BY annee est optimal.", "en": "Simple query with index on code_discipline. GROUP BY year is optimal."},
         "viz_type": "line",
         "viz_config": {"x": "annee", "y": "taux_moyen", "label": {"fr": "Taux d'insertion (%)", "en": "Placement rate (%)"}},
@@ -395,7 +396,6 @@ CHALLENGES = [
         "hints": {"fr": ["Joignez statistique, etablissement et enquete", "Filtrez annee='2020', situation='30 mois...'", "GROUP BY universite avec AVG, ORDER BY DESC LIMIT 10", "Certaines lignes sont le total d'autres lignes : écartez-les avec est_total = 0"], "en": ["Join statistique, etablissement and enquete", "Filter annee='2020', situation='30 mois...'", "GROUP BY university with AVG, ORDER BY DESC LIMIT 10", "Some rows are the total of other rows: leave them out with est_total = 0"]},
         "optimal_query": "SELECT e.nom AS universite, ROUND(AVG(s.salaire_net_median)) AS salaire FROM statistique s JOIN etablissement e ON s.id_etablissement = e.id JOIN enquete q ON s.id_enquete = q.id WHERE q.annee = '2020' AND q.situation = '30 mois après le diplôme' AND s.salaire_net_median IS NOT NULL AND s.est_total = 0 GROUP BY e.id, e.nom ORDER BY salaire DESC LIMIT 10",
         "sorted_by": 1,
-        "optimal_score": 85,
         "explanation": {"fr": "GROUP BY sur la PK de l'établissement. L'index idx_stat_etab accélère le JOIN.", "en": "GROUP BY on the establishment PK. The idx_stat_etab index speeds up the JOIN."},
         "viz_type": "horizontal_bar",
         "viz_config": {"x": "salaire", "y": "universite", "label": {"fr": "Salaire médian (EUR)", "en": "Median salary (EUR)"}},
@@ -410,7 +410,6 @@ CHALLENGES = [
         "hints": {"fr": ["Joignez statistique, discipline, domaine et enquete", "Filtrez sur situation, diplome et pct_femmes IS NOT NULL", "GROUP BY domaine", "Certaines lignes sont le total d'autres lignes : écartez-les avec est_total = 0"], "en": ["Join statistique, discipline, domaine and enquete", "Filter on situation, diplome and pct_femmes IS NOT NULL", "GROUP BY domain", "Some rows are the total of other rows: leave them out with est_total = 0"]},
         "optimal_query": "SELECT dom.nom AS domaine, ROUND(AVG(s.pct_femmes), 1) AS pct_femmes FROM statistique s JOIN discipline d ON s.code_discipline = d.code JOIN domaine dom ON d.code_domaine = dom.code JOIN enquete q ON s.id_enquete = q.id WHERE q.situation = '30 mois après le diplôme' AND q.diplome = 'MASTER LMD' AND s.pct_femmes IS NOT NULL AND s.est_total = 0 GROUP BY dom.code, dom.nom ORDER BY pct_femmes DESC",
         "sorted_by": 1,
-        "optimal_score": 80,
         "explanation": {"fr": "Analyse sociologique par domaine. 4 JOINs nécessaires pour traverser le schéma.", "en": "Sociological analysis by domain. 4 JOINs needed to traverse the schema."},
         "viz_type": "doughnut",
         "viz_config": {"x": "domaine", "y": "pct_femmes", "label": {"fr": "% Femmes", "en": "% Women"}},
@@ -425,7 +424,6 @@ CHALLENGES = [
         "hints": {"fr": ["Joignez statistique et enquete", "Utilisez AVG() pour chaque indicateur", "Un seul GROUP BY annee suffit pour les 3 métriques", "Certaines lignes sont le total d'autres lignes : écartez-les avec est_total = 0"], "en": ["Join statistique and enquete", "Use AVG() for each indicator", "A single GROUP BY annee is enough for all 3 metrics", "Some rows are the total of other rows: leave them out with est_total = 0"]},
         "optimal_query": "SELECT q.annee, ROUND(AVG(s.taux_insertion), 1) AS taux_insertion, ROUND(AVG(s.emplois_stables), 1) AS emplois_stables, ROUND(AVG(s.emplois_cadre), 1) AS emplois_cadre FROM statistique s JOIN enquete q ON s.id_enquete = q.id WHERE q.situation = '30 mois après le diplôme' AND s.taux_insertion IS NOT NULL AND s.est_total = 0 GROUP BY q.annee ORDER BY q.annee",
         "sorted_by": 0,
-        "optimal_score": 85,
         "explanation": {"fr": "Une seule requête calcule 3 indicateurs en parallèle. GROUP BY annee est très efficace.", "en": "A single query calculates 3 indicators in parallel. GROUP BY year is very efficient."},
         "viz_type": "multi_line",
         "viz_config": {"x": "annee", "y": ["taux_insertion", "emplois_stables", "emplois_cadre"], "label": {"fr": "Indicateurs (%)", "en": "Indicators (%)"}},
@@ -495,10 +493,9 @@ def explain_sql(query: SqlQuery, lang: str = "fr"):
     sql = without_explain(clean(query.sql, lang))
     result = run(f"EXPLAIN QUERY PLAN {sql}", lang)
     plan_rows = [dict(zip(result["columns"], row)) for row in result["rows"]]
-    return {
-        "plan": plan_rows,
-        **compute_complexity_score(sql, plan_rows, lang),
-    }
+    scoring = compute_complexity_score(sql, plan_rows, lang)
+    del scoring["costs"]  # for the challenges
+    return {"plan": plan_rows, **scoring}
 
 
 @router.get("/challenges")
@@ -604,8 +601,10 @@ def submit_challenge(challenge_id: int, submission: SqlQuery, lang: str = "fr", 
     user_scoring = opt_scoring = {"score": None, "grade": None, "feedback": []}
     if correct:
         opt_plan = db.execute(text(f"EXPLAIN QUERY PLAN {challenge['optimal_query']}")).mappings().all()
-        user_scoring = compute_complexity_score(user_sql, user_result["plan"], lang)
-        opt_scoring = compute_complexity_score(challenge["optimal_query"], opt_plan, lang)
+        # What the reference pays, every right answer pays: it has 100, and only what it avoids costs points.
+        unavoidable = compute_complexity_score(challenge["optimal_query"], opt_plan, lang)["costs"]
+        opt_scoring = compute_complexity_score(challenge["optimal_query"], opt_plan, lang, unavoidable)
+        user_scoring = compute_complexity_score(user_sql, user_result["plan"], lang, unavoidable)
     else:
         message = why_refused(challenge, user_result["columns"], user_result["rows"], user_result["truncated"], query, lang)
 

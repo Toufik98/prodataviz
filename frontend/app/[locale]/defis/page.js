@@ -3,14 +3,14 @@
 import { useState } from 'react';
 import { Bar, Line, Doughnut } from 'react-chartjs-2';
 import { useTranslations, useLocale } from 'next-intl';
-import { Star, Target, Lightbulb, Play, Loader2, XCircle, CheckCircle2, LockOpen, BarChart3 } from 'lucide-react';
+import { Star, Target, Lightbulb, Play, Loader2, XCircle, CheckCircle2, LockOpen, BarChart3, RotateCcw } from 'lucide-react';
 import ProgressCard from '@/components/ProgressCard';
 import SqlEditor from '@/components/SqlEditor';
 import { LoadError, Loading, useErrorText } from '@/components/Status';
 import { apiPost } from '@/lib/api';
 import { COLORS, GRID, LEGEND, TOOLTIP } from '@/lib/charts';
 import { useProgress } from '@/lib/progress';
-import { useDraft } from '@/lib/useDraft';
+import { eraseDrafts, useDraft } from '@/lib/useDraft';
 import { useApi } from '@/lib/useApi';
 import { useQueryState } from '@/lib/useQueryState';
 import { useRuns } from '@/lib/useRuns';
@@ -170,6 +170,12 @@ function Challenge({ detail, locale, onSolved }) {
         }
     });
 
+    const reset = () => {
+        draft.reset();
+        setResult(null);
+        setError(null);
+    };
+
     return (
         <>
             {/* Question */}
@@ -216,8 +222,11 @@ function Challenge({ detail, locale, onSolved }) {
                         {loading ? <Loader2 size={16} className="animate-spin" /> : <Play size={16} />}
                         {loading ? t('btn_submitting') : t('btn_submit')}
                     </button>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={reset}>
+                        <RotateCcw size={16} aria-hidden="true" /> {t('reset')}
+                    </button>
                 </div>
-                <SqlEditor height="250px" initial={draft.initial} onChange={draft.save} onRun={submit} />
+                <SqlEditor key={draft.version} height="250px" initial={draft.initial} onChange={draft.save} onRun={submit} />
             </div>
 
             {error && (
@@ -380,7 +389,10 @@ export default function Defis() {
                 note={t('kept')}
                 eraseLabel={t('erase')}
                 eraseConfirm={t('erase_confirm')}
-                onErase={erase}
+                onErase={() => {
+                    erase();
+                    eraseDrafts('defi-');
+                }}
             />
 
             {challenges.loading && <Loading label={t('loading')} />}

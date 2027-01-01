@@ -1,10 +1,12 @@
 """Visitors' SQL: what it may read, what it cannot do, and what it cannot use up."""
 import hashlib
+import sqlite3
 import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
+from app.routers import sql_lab
 from conftest import DATABASE
 
 ENDLESS = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT COUNT(*) FROM n"
@@ -142,3 +144,37 @@ def test_messages_follow_the_language(api):
 def test_explain(api):
     r = api.post("/sql/explain", json={"sql": "EXPLAIN QUERY PLAN SELECT * FROM statistique WHERE code_discipline = 'disc16'"}).json()
     assert r["uses_index"] and r["plan"][0]["detail"].startswith("SEARCH")
+
+
+def explain(api, sql, lang="fr"):
+    return api.post("/sql/explain", params={"lang": lang}, json={"sql": sql}).json()
+
+
+def test_only_one_table_is_large():
+    with sqlite3.connect(f"file:{DATABASE}?mode=ro", uri=True) as base:
+        sizes = {t: base.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+                 for (t,) in base.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()}
+    assert [t for t, rows in sizes.items() if rows > 1000] == [sql_lab.LARGE_TABLE]
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT id, nom FROM academie ORDER BY nom",
+    "SELECT e.nom, a.nom FROM etablissement e JOIN academie a ON a.id = e.id_academie ORDER BY e.nom",
+    "WITH petites AS (SELECT id, nom FROM academie) SELECT nom FROM petites",
+    "SELECT MAX(salaire_net_median) FROM statistique",
+])
+def test_a_cheap_query_is_not_blamed(api, sql):
+    r = explain(api, sql)
+    assert (r["score"], r["grade"]) == (100, "A"), r["feedback"]
+
+
+@pytest.mark.parametrize("sql, text", [
+    ("SELECT s.id FROM statistique s WHERE s.pct_femmes > 50 LIMIT 5", "`statistique`"),  # the table, not its alias
+    ("SELECT id FROM statistique WHERE code_discipline = 'disc16'", "LIMIT"),
+    ("SELECT a.nom FROM academie a JOIN domaine d", "JOIN"),
+    ("SELECT nom FROM academie WHERE nom LIKE '%a'", "LIKE"),
+])
+def test_a_real_cost_is_named(api, sql, text):
+    for lang in "fr", "en":
+        r = explain(api, sql, lang)
+        assert r["score"] < 100 and [f for f in r["feedback"] if f[0] in "❌⚠" and text in f], r["feedback"]

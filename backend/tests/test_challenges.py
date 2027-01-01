@@ -305,3 +305,26 @@ def test_shown_solution(api, challenge):
 
 def test_solution_of_an_unknown_challenge(api):
     assert api.get("/sql/challenges/99/solution").status_code == 404
+
+
+@pytest.mark.parametrize("challenge", CHALLENGES, ids=lambda c: str(c["id"]))
+def test_the_reference_query_has_the_best_grade(api, challenge):
+    """No answer can avoid what the question itself costs, so nothing blames the reference for it."""
+    r = submit(api, challenge["id"], challenge["optimal_query"])
+    assert (r["user_score"], r["user_grade"], r["optimal_score"], r["optimal_grade"]) == (100, "A", 100, "A")
+    assert not [f for f in r["user_feedback"] + r["optimal_feedback"] if f[0] in "❌⚠💡"]
+
+
+@pytest.mark.parametrize("id_, change, kind", [
+    (5, ("taux_insertion IS NOT NULL ORDER BY t", "+taux_insertion IS NOT NULL ORDER BY +t"), "`statistique`"),  # the index is no longer used
+    (6, ("s.code_discipline =", "+s.code_discipline ="), "`statistique`"),
+    (17, ("q.situation = ", "q.situation LIKE '%mois%' AND q.situation = "), "LIKE"),
+])
+def test_a_cost_the_reference_avoids_is_counted(api, id_, change, kind):
+    r = submit(api, id_, solution(id_, change))
+    assert r["correct"] and r["user_score"] < 100 == r["optimal_score"]
+    assert [f for f in r["user_feedback"] if f[0] in "❌⚠" and kind in f]
+
+
+def test_the_question_says_where_missing_rates_go():
+    assert "à la fin" in BY_ID[3]["question"]["fr"] and "last" in BY_ID[3]["question"]["en"]

@@ -9,7 +9,7 @@ import { useDraft } from '@/lib/useDraft';
 import { useFormats } from '@/lib/useFormats';
 import { useRuns } from '@/lib/useRuns';
 import { useTranslations, useLocale } from 'next-intl';
-import { Database, ClipboardList, Table, Loader2, Play, Activity, AlertCircle, List, Zap, Clock, CheckCircle2, AlertTriangle, TrendingUp, ChevronDown, ChevronRight, Cpu } from 'lucide-react';
+import { Database, ClipboardList, Table, Loader2, Play, Activity, AlertCircle, List, Zap, Clock, CheckCircle2, AlertTriangle, TrendingUp, ChevronDown, ChevronRight, Cpu, RotateCcw } from 'lucide-react';
 
 export default function SqlLab() {
     const t = useTranslations('SqlLab');
@@ -52,6 +52,13 @@ LIMIT 10;`;
             setError(errorText(e));
         }
     });
+
+    const reset = () => {
+        draft.reset();
+        setError(null);
+        setResult(null);
+        setExplain(null);
+    };
 
     const toggleTable = (name) => {
         setExpandedTables(prev => ({ ...prev, [name]: !prev[name] }));
@@ -120,13 +127,16 @@ LIMIT 10;`;
                         <button className="btn btn-secondary btn-sm" style={{ display: 'flex', alignItems: 'center', gap: '6px' }} onClick={() => setActiveTab('explain')}>
                             <Activity size={16} /> {t('btn_explain')}
                         </button>
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={reset}>
+                            <RotateCcw size={16} aria-hidden="true" /> {t('reset')}
+                        </button>
                         <span style={{ marginLeft: 'auto', fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>
                             {t('shortcut_hint')}
                         </span>
                     </div>
 
                     <div className="editor-wrapper">
-                        <SqlEditor height="280px" initial={draft.initial} onChange={draft.save} onRun={executeQuery} />
+                        <SqlEditor key={draft.version} height="280px" initial={draft.initial} onChange={draft.save} onRun={executeQuery} />
                     </div>
 
                     {/* Results Area */}
